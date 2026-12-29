@@ -23,8 +23,9 @@
   font-size: var(--nav-item-size, var(--font-ui-small, 13px));
   line-height: 1.45;
 }
-.rpr [hidden] {
-  display: none !important;
+.rpr.rpr-tools > .rpr-tip[hidden],
+.rpr.rpr-list > .rpr-toolbar[hidden] {
+  display: none;
 }
 .rpr :is(button.rpr-btn, button.rpr-row) {
   appearance: none;
@@ -122,7 +123,7 @@
 .rpr-reading > .markdown-preview-sizer > .metadata-container {
   display: none;
 }
-.view-content:has(> .rpr-tools) {
+.view-content.rpr-reader-host {
   position: relative;
 }
 .rpr-tools {
@@ -291,10 +292,6 @@
   -webkit-user-select: text;
   user-select: text;
 }
-/* When a clipping is open, its title is the panel heading. */
-.rpr-list:has(.rpr-intro) > .rpr-toolbar {
-  display: none;
-}
 .rpr-list .rpr-intro {
   padding-top: 8px;
 }
@@ -385,14 +382,14 @@
 }
 @container (max-width: 20em) {
   .rpr-list dl.rpr-data {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    justify-content: start;
-    align-items: baseline;
-    gap: 3px 14px;
+    flex-direction: column;
+    gap: 3px;
   }
   .rpr-list .rpr-fact {
-    display: contents;
+    display: grid;
+    grid-template-columns: minmax(0, 5em) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 14px;
   }
   .rpr-list .rpr-data dd {
     margin-top: 0;
@@ -425,7 +422,7 @@
 @media (hover: hover) and (pointer: fine) {
   body:not(.is-mobile)
     .rpr-list
-    .rpr-passage:not(:hover):not(:has(:focus-visible))
+    .rpr-passage:not(:hover):not(:focus-within)
     > .rpr-actions {
     opacity: 0;
     pointer-events: none;

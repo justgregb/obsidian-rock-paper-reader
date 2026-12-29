@@ -13,6 +13,24 @@ page.on('console', (msg) => {
 });
 mkdirSync('.build', { recursive: true });
 try {
+  await page.evaluate(() => {
+    window.clipboardCalls = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: new Proxy(
+        {},
+        {
+          get(_, name) {
+            window.clipboardCalls.push(name);
+            if (name !== 'writeText')
+              throw Error('Unexpected clipboard access');
+            return async (text) => {
+              window.copied = text;
+            };
+          },
+        },
+      ),
+    });
+  });
   await setup(page);
   const count = () => page.locator('.rpr-row').count();
   const writes = () => page.evaluate(() => changes.length);
@@ -188,7 +206,9 @@ try {
     await plugin.syncView();
   });
   assert.equal(
-    await page.locator('.rpr-tools,.rpr-reading,.rpr-footer').count(),
+    await page
+      .locator('.rpr-tools,.rpr-reading,.rpr-footer,.rpr-reader-host')
+      .count(),
     0,
   );
   await page.keyboard.press('e');
@@ -349,11 +369,7 @@ try {
     'Walking',
   );
   await page.click('.rpr-reading mark');
-  await page.evaluate(() =>
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: async (t) => (window.copied = t) },
-    }),
-  );
+  assert.deepEqual(await page.evaluate(() => window.clipboardCalls), []);
   const checkActions = async (selector) => {
     const actions = page.locator(selector).first();
     await checkIcon(
@@ -818,6 +834,11 @@ try {
     .first()
     .click({ modifiers: ['Meta'] });
   await page.waitForFunction(() => window.lastRequestedPane === 'tab');
+  assert.deepEqual(await page.evaluate(() => window.clipboardCalls), [
+    'writeText',
+    'writeText',
+    'writeText',
+  ]);
   assert.deepEqual(await page.evaluate(() => errors), []);
   console.log(
     'WebKit fixture passed independent Queue and Article views, keyboard, native mode switching, resume across widths, highlighting, copy, removal, archive, conflict and archived reading.',

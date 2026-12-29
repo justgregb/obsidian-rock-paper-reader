@@ -14,16 +14,14 @@ You’ll need Obsidian 1.8.7 or later.
 
 ### Community plugins
 
-Once Rock Paper Reader appears in the [Obsidian Community directory](https://community.obsidian.md), you can install it from Obsidian. Until then, use the [manual installation](#manual-installation) below.
-
 1. Open **Settings → Community plugins**. If prompted, select **Turn on community plugins**.
 2. Select **Browse** and search for **Rock Paper Reader**.
 3. Open the listing, select **Install**, then **Enable**.
 
 ### Manual installation
 
-1. Download `rock-paper-reader.zip` under **Assets** on the [Releases page](https://github.com/justgregb/obsidian-rock-paper-reader/releases). GitHub’s source archives contain the build project.
-2. Extract the `rock-paper-reader` folder into your vault’s `.obsidian/plugins/` directory. Check that `main.js` sits directly inside `.obsidian/plugins/rock-paper-reader/`.
+1. Download `main.js`, `manifest.json` and `styles.css` under **Assets** on the [latest release](https://github.com/justgregb/obsidian-rock-paper-reader/releases/latest).
+2. Create `.obsidian/plugins/rock-paper-reader/` in your vault and put all three files directly inside it.
 3. Restart Obsidian and enable **Rock Paper Reader** in **Settings → Community plugins**.
 
 To update manually, replace only `main.js`, `manifest.json` and `styles.css`, then reload Obsidian. Keep `data.json` for your settings.
@@ -113,8 +111,8 @@ The next article opens automatically. If you archive the last one in the list, t
 
 ## Privacy
 
-Rock Paper Reader reads your clippings locally. It has no accounts, analytics or hosted service. Obsidian may contact image hosts when it displays remote images in a note. Opening a source link takes you to the original site. Your vault sync service handles file transfers.
+Rock Paper Reader reads your clippings locally. It has no accounts, analytics or hosted service. When you choose Copy with source or Copy all highlights, the plugin writes the passages and their citation to your clipboard. It never reads your clipboard. Obsidian may contact image hosts when it displays remote images in a note. Opening a source link takes you to the original site. Your vault sync service handles file transfers.
 
 ## Development and license
 
-See [Development and verification](DEVELOPMENT.md) for build instructions, tests and packaging. Rock Paper Reader uses the [MIT License](LICENSE). The bundled YAML library’s notice is in `main.js` and `NOTICE.txt`.
+See [Development and verification](DEVELOPMENT.md) for build instructions, tests and packaging. Rock Paper Reader uses the [MIT License](LICENSE). The bundled YAML library’s notice is in `main.js` alongside the plugin license.

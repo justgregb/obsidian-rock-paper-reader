@@ -11,7 +11,7 @@ try {
   });
   await page.addScriptTag({ path: 'tests/host.js' });
   await page.addScriptTag({
-    path: process.env.BUNDLE || 'dist/rock-paper-reader/main.js',
+    path: process.env.BUNDLE || 'main.js',
   });
   const metrics = await page.evaluate(async () => {
     for (let i = 0; i < 500; i++)

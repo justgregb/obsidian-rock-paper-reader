@@ -64,6 +64,7 @@ export class ReadingSession extends Component {
   onload() {
     const s = this.session;
     const root = this.view.contentEl;
+    root.classList.add('rpr-reader-host');
     this.page.classList.add('rpr-reading');
     this.contentEl = el(root, 'div', 'rpr rpr-tools');
     this.hints = el(this.contentEl, 'div', 'rpr-hints');
@@ -329,6 +330,7 @@ export class ReadingSession extends Component {
     this.stopRestore();
     this.previewObserver.disconnect();
     this.footer?.remove();
+    this.view.contentEl.classList.remove('rpr-reader-host');
     this.contentEl.remove();
     this.page.classList.remove('rpr-reading');
     if (top !== null && this.page.scrollTop !== top) this.page.scrollTop = top;

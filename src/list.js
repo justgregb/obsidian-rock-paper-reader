@@ -199,7 +199,8 @@ export class ArticleView extends ReaderPane {
   getIcon() {
     return 'file-text';
   }
-  mount(root) {
+  mount(root, head) {
+    this.heading = head;
     this.panel = el(root, 'div', 'rpr-article');
     this.panel.tabIndex = 0;
     this.updateArticle();
@@ -250,6 +251,7 @@ export class ArticleView extends ReaderPane {
       this.articleKey = null;
       this.body = null;
       this.marks = null;
+      this.heading.hidden = false;
       panel.replaceChildren();
       panel.scrollTop = 0;
     }
@@ -302,6 +304,7 @@ export class ArticleView extends ReaderPane {
       .catch(() => {
         if (!current()) return;
         this.clearTracking();
+        this.heading.hidden = false;
         panel.replaceChildren();
         this.articleKey = null;
         this.body = null;
@@ -372,6 +375,7 @@ export class ArticleView extends ReaderPane {
       );
     }
     const y = panel.scrollTop;
+    this.heading.hidden = true;
     panel.replaceChildren(frag);
     panel.scrollTop = y;
     this.track(this.p.reader);

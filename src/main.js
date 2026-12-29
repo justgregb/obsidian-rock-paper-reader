@@ -8,7 +8,8 @@ import {
 } from 'obsidian';
 import { registerActions } from './actions.js';
 import { Library } from './library.js';
-import { report } from './ui.js';
+import { el, report } from './ui.js';
+import { fundingUrl } from '../manifest.json';
 import { ReadingSession } from './reader.js';
 import { LIST, ARTICLE, QueueView, ArticleView } from './list.js';
 import {
@@ -559,13 +560,11 @@ class Preferences extends PluginSettingTab {
           .map((v) => [v, nameOf(v)]);
         if (!cfg.queueStatus) queueOptions.unshift(['', 'Choose a status']);
         const queueDesc = !validFolder(cfg.folder)
-          ? 'Choose your Web Clipper folder below.'
+          ? 'Enter your clippings folder below.'
           : !cfg.queueStatus
             ? !items.length
-              ? 'Save a clipping in ' +
-                cfg.folder +
-                ' with Web Clipper to get started.'
-              : 'Choose the status Web Clipper gives new articles.'
+              ? 'Use Web Clipper to save an article in ' + cfg.folder + '.'
+              : 'Choose the status your Web Clipper template assigns to new articles.'
             : count +
               (count === 1 ? ' article in ' : ' articles in ') +
               cfg.folder +
@@ -582,8 +581,8 @@ class Preferences extends PluginSettingTab {
           'archive',
           'When I archive',
           cfg.archive
-            ? 'Clears your progress and opens the next article. Your note and highlights stay in place.'
-            : 'The Archive button and shortcut are off.',
+            ? 'Clears reading progress and opens the next article. Your note and highlights stay in the vault.'
+            : 'Choose a status to enable the Archive button and shortcut.',
           cfg.archive,
           [
             ['', 'Hide Archive'],
@@ -595,10 +594,10 @@ class Preferences extends PluginSettingTab {
         );
         const mode = !cfg.remember ? 'off' : cfg.sync ? 'sync' : 'local';
         const descriptions = {
-          sync: 'Obsidian Sync shares your place by syncing the note.',
+          sync: 'Saves your place in the note. Sync your vault to resume on another device.',
           local:
-            'Saves your place on this device only. Existing progress in notes stays unchanged.',
-          off: 'Stops saving and restoring your place. Existing progress stays unchanged.',
+            'Saves your place here without changing the progress in your notes.',
+          off: 'Stops saving and restoring your place. Keeps any progress already saved.',
         };
         choice(
           'progress',
@@ -646,16 +645,27 @@ class Preferences extends PluginSettingTab {
     field(
       'Clippings folder',
       'folder',
-      'Where Web Clipper saves articles. Changing folders resets both status choices.',
+      'Where Web Clipper saves articles, including subfolders. Changing folders resets both status choices.',
       validFolder,
       'Enter a folder path in this vault.',
     );
     field(
       'Status property',
       'property',
-      'The note property used for Queue and Archive. Changing it resets both choices.',
+      'The property your template uses for status. Changing it resets both status choices.',
       validKey,
-      'Choose a valid property name for the article status.',
+      'Enter a valid property name for the article status.',
     );
+
+    const footer = el(root, 'p', 'setting-item-description');
+    const support = el(
+      footer,
+      'a',
+      'external-link',
+      'Buy me a coffee on Ko-fi',
+    );
+    support.href = fundingUrl;
+    support.target = '_blank';
+    support.rel = 'noopener noreferrer';
   }
 }

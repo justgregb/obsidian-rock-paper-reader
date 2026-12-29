@@ -161,7 +161,7 @@ export class QueueView extends ReaderPane {
       const text = !this.app.vault.getAbstractFileByPath(this.p.cfg.folder)
         ? 'Choose a clippings folder in Rock Paper Reader settings.'
         : !this.p.cfg.queueStatus
-          ? 'Choose which status to show in Queue in Rock Paper Reader settings.'
+          ? 'Choose a Queue status in Rock Paper Reader settings.'
           : !this.p.library.hasClips()
             ? 'Save an article with Web Clipper to start reading.'
             : 'All caught up';

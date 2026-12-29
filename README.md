@@ -1,22 +1,26 @@
 # Rock Paper Reader
 
-A reading queue for articles you save in Obsidian. Clip a page with [Web Clipper](https://obsidian.md/clipper), open it in Reading view and pick up where you left off. Highlights stay in the Markdown. Archiving changes a property and leaves the article in your vault.
+Save an article with [Obsidian Web Clipper](https://obsidian.md/clipper) and it shows up in your reading queue. Open it in Obsidian’s Reading view. When you come back, Rock Paper Reader takes you to the paragraph where you stopped.
 
-Rock Paper Reader uses your theme, fonts and existing sidebar. It runs locally on desktop and mobile. You can read on your phone with your computer turned off.
+Your highlights live in the Markdown file. When you archive an article, it leaves the queue and stays in your vault.
 
-## Install
+The plugin runs locally on desktop and mobile, using your theme, fonts and sidebar. If you sync your vault, you can start reading on your computer and finish on your phone, even with the computer off.
 
-Requires Obsidian 1.8.7 or later.
+If Rock Paper Reader helps you get through your reading list, you can [buy me a coffee on Ko-fi](https://ko-fi.com/iamgregb).
 
-1. Download **rock-paper-reader.zip** from [Releases](https://github.com/justgregb/obsidian-rock-paper-reader/releases). Choose the plugin ZIP under **Assets**. GitHub’s source archives contain the build project.
-2. Extract the **rock-paper-reader** folder into your vault’s **.obsidian/plugins/** directory. The file `main.js` should sit directly inside `.obsidian/plugins/rock-paper-reader/`.
-3. Restart Obsidian. In **Settings → Community plugins**, enable **Rock Paper Reader**.
+## Installation
 
-For a manual update, replace only `main.js`, `manifest.json` and `styles.css` in the existing plugin folder. Keep `data.json` to preserve your settings. Reload Obsidian.
+You’ll need Obsidian 1.8.7 or later.
+
+1. Download `rock-paper-reader.zip` under **Assets** on the [Releases page](https://github.com/justgregb/obsidian-rock-paper-reader/releases). GitHub’s source archives contain the build project.
+2. Extract the `rock-paper-reader` folder into your vault’s `.obsidian/plugins/` directory. Check that `main.js` sits directly inside `.obsidian/plugins/rock-paper-reader/`.
+3. Restart Obsidian and enable **Rock Paper Reader** in **Settings → Community plugins**.
+
+To update manually, replace only `main.js`, `manifest.json` and `styles.css`, then reload Obsidian. Keep `data.json` for your settings.
 
 ## Set up your queue
 
-Each clipping needs `type: clipping` and a single text property for its status. Use an existing Web Clipper template or save a Markdown note like this one in the **Clippings** folder.
+If you already use Web Clipper, check the properties in your template. Rock Paper Reader looks for `type: clipping` and a single text property for the article’s status. You can also try it by saving this note in your vault’s `Clippings` folder.
 
 ```markdown
 ---
@@ -33,31 +37,33 @@ tags: [walking]
 Walking the same path every day allows you to notice the small things.
 ```
 
-Open **Settings → Rock Paper Reader**.
+In **Settings → Rock Paper Reader**, check that **Clippings folder** matches the path from your vault root. The plugin also checks subfolders. If your template uses a different name for `status`, enter it under **Status property**. Changing either field resets both status choices.
 
-1. Set **Clippings folder** to the vault-relative folder where you save articles. Subfolders count. Set **Status property** if you use a name other than `status`.
-2. Under **Show in Queue**, choose the status your template assigns to new articles, such as **Unread**.
-3. Under **When I archive**, choose a different status, such as **Read**, or leave **Hide Archive** selected.
-4. Choose how to **Remember my place**. **Across devices** stores progress in the note. **On this device** keeps it local. **Off** disables saving and restoring.
+- **Show in Queue** should match the status your template gives new articles. For the example above, choose **Unread**.
+- **When I archive** sets the status for finished articles. Choose a different value, such as **Mark as Read**, or leave **Hide Archive** selected to turn archiving off.
 
-The status menus use values already present in your clippings. If **Read** is missing, give one finished clipping that status in Obsidian, then reopen settings. Changing the folder or property resets both status choices.
+The menus list statuses from your clippings. If you don’t see **Mark as Read**, give one finished clipping the status `read` in Obsidian and reopen settings.
 
-## Read and highlight
+## Start reading
 
 Open the command palette and search for **Rock Paper Reader**.
 
 | Command | What it does |
 | --- | --- |
-| Show Queue | Opens the newest saves first. Select an article to start reading. |
-| Show Article | Shows the author, source link, dates, reading time, tags and highlights when available. |
-| Continue Reading | Resumes the most recently read unfinished clipping. Opens Queue if there’s nothing to resume. |
-| Read Current Note | Opens a clipping in native Reading view, including an archived one. |
+| Show Queue | Lists articles with the newest first. Select one to read it. |
+| Show Article | Shows the author, original link, dates, reading time, tags and highlights, when available. |
+| Continue Reading | Takes you back to your most recent unfinished article. If there’s nothing to resume, it opens Queue. |
+| Read Current Note | Opens the current clipping in Reading view, even if you’ve archived it. |
 
-Queue and Article are independent sidebar tabs. Arrange or close them using Obsidian’s controls. The queue uses the saved date in `created`, with file creation time for same-day saves and undated notes. Editing or reading an article leaves its place in the list unchanged.
+Queue and Article are separate sidebar tabs. Move or close either one with Obsidian’s usual controls.
 
-Select text and choose the highlighter. Tap a highlight to remove it or copy it with a source reference. In the Article panel, hover over a passage to jump to it or copy it. On touchscreens these controls stay visible. The copy icon beside **Highlights** copies every passage with a single citation.
+Queue sorts by the date you saved each article (`created`). It uses the file’s creation time for articles saved on the same day or missing a date. Reading or editing an article won’t move it up the list.
 
-Highlights use `==ordinary Markdown marks==`. A selection across bold text or a link can create several marks on one line. The reader groups these for copying and removal. Separate paragraphs stay independent. The reader skips ambiguous selections, code and embedded notes.
+### Highlights
+
+Select a passage and choose the highlighter. Tap a highlight to remove it or copy it with its source. In the Article tab, hover over a passage to see the controls for copying it or jumping to it in the note. On touchscreens these controls stay visible. To copy all the passages with one citation, use the copy icon beside **Highlights**.
+
+In the Markdown file, a highlight looks like `==ordinary Markdown marks==`. A passage that includes bold text or a link may need several marks on one line. You can still copy or remove them together. Highlights in separate paragraphs stay separate. The plugin skips code, embedded notes and selections it can’t match reliably to the Markdown.
 
 ### Keyboard shortcuts
 
@@ -69,11 +75,15 @@ Highlights use `==ordinary Markdown marks==`. A selection across bold text or a 
 | Hold Shift | Show shortcut hints |
 | Esc | Dismiss highlight controls |
 
-Change J, K, H and E in **Settings → Hotkeys**. Navigation stops at each end of the queue. Returning to an open tab keeps your current scroll position.
+You can reassign J, K, H and E in **Settings → Hotkeys**. Navigation stops at either end of the queue. Switching back to an open tab keeps your place.
 
-## Progress and archiving
+## Pick up where you left off
 
-With **Across devices**, scrolling updates three properties at the end of the note’s frontmatter.
+Under **Remember my place**, choose **On this device** to keep progress local or **Off** to stop saving and restoring your place. Neither option changes progress already in your notes.
+
+To read across devices, enable Rock Paper Reader in the same vault on each device and choose **Across devices**. Let your vault finish syncing before you switch. [Obsidian Sync](https://obsidian.md/help/sync) carries your reading position along with the note.
+
+Opening an article leaves the file untouched. As you scroll in **Across devices** mode, the plugin saves three properties at the end of the note’s frontmatter.
 
 | Property | Contents |
 | --- | --- |
@@ -81,16 +91,20 @@ With **Across devices**, scrolling updates three properties at the end of the no
 | `reading-position` | Body line, fractional offset and a short text signature |
 | `last-read` | UTC timestamp of the last saved position |
 
-Use the same vault on each device, install and enable the plugin on each, and let your vault sync before switching devices. [Obsidian Sync](https://obsidian.md/help/sync) can carry the note and its progress. The reader tries to find the same paragraph at different screen widths and falls back to the percentage if needed.
+On a different screen, the plugin looks for the same paragraph. If it can’t find it, it uses the percentage instead.
 
-Opening a clipping alone makes no edit. A progress save can preserve unrelated property edits. If the article text, status or reading properties changed elsewhere, the plugin blocks stale progress writes. Use **Continue Reading** to apply a newly synced position explicitly.
+If the article text, status or reading position changes elsewhere while you’re reading, the plugin stops saving progress to avoid overwriting the change. You can still edit other properties without losing your place. Use **Continue Reading** to jump to a position that just synced.
 
-**Archive** sets the chosen status, clears saved progress and opens the next clipping. At the end of the list it opens the previous one. When the queue is empty, the finished note stays open. **Undo** is available for eight seconds and restores the previous status and progress if the note is unchanged. The file and highlights stay in place.
+## Archive an article
+
+**Archive** changes the article’s status and clears its saved progress, including the three properties above. The file and its highlights stay where they are. You have eight seconds to choose **Undo**. It restores the previous status and progress if the note hasn’t changed.
+
+The next article opens automatically. If you archive the last one in the list, the previous one opens. If the queue is empty, the finished article stays open.
 
 ## Privacy
 
-The plugin reads clippings locally. It has no account, analytics or hosted service. Obsidian renders note content, including remote images that may contact their hosts. Opening a source link visits the original site. Your chosen vault sync service handles file transfers.
+Rock Paper Reader reads your clippings locally. It has no accounts, analytics or hosted service. Obsidian may contact image hosts when it displays remote images in a note. Opening a source link takes you to the original site. Your vault sync service handles file transfers.
 
-## Development
+## Development and license
 
-See [Development and verification](DEVELOPMENT.md) for build instructions, tests and packaging. The bundled YAML library’s notice is included in `main.js` and `NOTICE.txt`.
+See [Development and verification](DEVELOPMENT.md) for build instructions, tests and packaging. Rock Paper Reader uses the [MIT License](LICENSE). The bundled YAML library’s notice is in `main.js` and `NOTICE.txt`.

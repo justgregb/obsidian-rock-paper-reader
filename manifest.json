@@ -3,7 +3,8 @@
   "name": "Rock Paper Reader",
   "version": "0.7.0",
   "minAppVersion": "1.8.7",
-  "description": "Read saved articles in Reading view, resume across devices, and keep highlights in your Markdown notes.",
+  "description": "Keep a reading queue for saved articles. Pick up where you left off on any device and save highlights in Markdown.",
   "author": "Greg B.",
+  "fundingUrl": "https://ko-fi.com/iamgregb",
   "isDesktopOnly": false
 }

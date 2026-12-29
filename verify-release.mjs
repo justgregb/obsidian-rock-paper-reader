@@ -11,11 +11,19 @@ assert.match(version, /^\d+\.\d+\.\d+$/);
 assert.equal(json('package.json').version, version);
 const lock = json('package-lock.json');
 assert.equal(lock.version, version);
+assert.equal(json('package.json').license, 'MIT');
+assert.equal(lock.packages[''].license, 'MIT');
 assert.equal(lock.packages[''].version, version);
 assert.equal(json('versions.json')[version], minAppVersion);
 const folder = 'dist/' + id;
 const archive = folder + '.zip';
-const files = ['main.js', 'manifest.json', 'styles.css', 'NOTICE.txt'];
+const files = [
+  'main.js',
+  'manifest.json',
+  'styles.css',
+  'LICENSE',
+  'NOTICE.txt',
+];
 const names = execFileSync('unzip', ['-Z1', archive], { encoding: 'utf8' })
   .trim()
   .split('\n');
@@ -33,9 +41,10 @@ for (const file of files) {
     execFileSync('unzip', ['-p', archive, id + '/' + file]),
     data,
   );
-  if (file === 'styles.css' || file === 'manifest.json')
+  if (['styles.css', 'manifest.json', 'LICENSE'].includes(file))
     assert.deepEqual(data, readFileSync(file));
   if (file === 'main.js') {
+    assert.ok(data.includes(readFileSync('LICENSE')));
     assert.ok(data.includes(readFileSync(folder + '/NOTICE.txt')));
     assert.ok(data.includes('rock-paper-reader'));
     execFileSync(process.execPath, ['--check', folder + '/main.js']);

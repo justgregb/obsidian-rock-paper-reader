@@ -23,7 +23,7 @@ const result = await build({
   legalComments: 'inline',
   footer: { js: 'module.exports=module.exports.default;' },
 });
-for (const name of ['styles.css', 'manifest.json'])
+for (const name of ['styles.css', 'manifest.json', 'LICENSE'])
   copyFileSync(name, dir + '/' + name);
 const deps = new Set(
   Object.keys(result.metafile.inputs)
@@ -48,12 +48,20 @@ writeFileSync(dir + '/NOTICE.txt', notice);
 // People installing the three standalone assets also need the notice.
 appendFileSync(
   dir + '/main.js',
-  '\n/*!\n' + notice.replaceAll('*/', '* /') + '\n*/\n',
+  '\n/*!\n' +
+    (readFileSync('LICENSE', 'utf8') + '\n' + notice).replaceAll('*/', '* /') +
+    '\n*/\n',
 );
 
 // Write a new archive from a fixed list. Neither stale ZIP entries nor
 // additional files in the local plugin directory belong in a release.
-const files = ['main.js', 'styles.css', 'manifest.json', 'NOTICE.txt'];
+const files = [
+  'main.js',
+  'styles.css',
+  'manifest.json',
+  'LICENSE',
+  'NOTICE.txt',
+];
 const zip = execFileSync(
   'zip',
   ['-Xq', '-', ...files.map((f) => 'rock-paper-reader/' + f)],

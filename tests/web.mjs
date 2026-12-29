@@ -41,6 +41,16 @@ try {
     /2 articles/,
   );
   const settings = page.locator('section');
+  const support = settings.getByRole('link', {
+    name: 'Buy me a coffee on Ko-fi',
+  });
+  assert.equal(await support.count(), 1);
+  assert.equal(
+    await support.getAttribute('href'),
+    'https://ko-fi.com/iamgregb',
+  );
+  assert.equal(await support.getAttribute('target'), '_blank');
+  assert.equal(await support.getAttribute('rel'), 'noopener noreferrer');
   assert.equal(await page.locator('section input[type=checkbox]').count(), 0);
   assert.equal(await settings.locator('input:visible').count(), 2);
   assert.equal(
@@ -66,6 +76,7 @@ try {
       [remember, sync],
     );
     assert.equal(await progressChoice.inputValue(), mode);
+    assert.equal(await support.count(), 1);
     assert.equal(await settings.locator('input:visible').count(), 2);
   }
   assert.equal(await page.locator('section [data-name*="Inbox"]').count(), 0);

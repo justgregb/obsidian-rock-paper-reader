@@ -6,11 +6,21 @@ Your highlights live in the Markdown file. When you archive an article, it leave
 
 The plugin runs locally on desktop and mobile, using your theme, fonts and sidebar. If you sync your vault, you can start reading on your computer and finish on your phone, even with the computer off.
 
-If Rock Paper Reader helps you get through your reading list, you can [buy me a coffee on Ko-fi](https://ko-fi.com/iamgregb).
+If Rock Paper Reader helps you get through your reading list, you can [buy me a cuppa](https://ko-fi.com/iamgregb).
 
 ## Installation
 
 You’ll need Obsidian 1.8.7 or later.
+
+### Community plugins
+
+Once Rock Paper Reader appears in the [Obsidian Community directory](https://community.obsidian.md), you can install it from Obsidian. Until then, use the [manual installation](#manual-installation) below.
+
+1. Open **Settings → Community plugins**. If prompted, select **Turn on community plugins**.
+2. Select **Browse** and search for **Rock Paper Reader**.
+3. Open the listing, select **Install**, then **Enable**.
+
+### Manual installation
 
 1. Download `rock-paper-reader.zip` under **Assets** on the [Releases page](https://github.com/justgregb/obsidian-rock-paper-reader/releases). GitHub’s source archives contain the build project.
 2. Extract the `rock-paper-reader` folder into your vault’s `.obsidian/plugins/` directory. Check that `main.js` sits directly inside `.obsidian/plugins/rock-paper-reader/`.

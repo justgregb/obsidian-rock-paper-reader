@@ -42,7 +42,8 @@ try {
   );
   const settings = page.locator('section');
   const support = settings.getByRole('link', {
-    name: 'Buy me a coffee on Ko-fi',
+    name: 'Buy me a cuppa',
+    exact: true,
   });
   assert.equal(await support.count(), 1);
   assert.equal(
@@ -116,6 +117,10 @@ try {
     'Rock Paper Reader — Queue',
   );
   assert.equal(
+    await page.evaluate(() => side.view.getIcon()),
+    'gallery-vertical-end',
+  );
+  assert.equal(
     await page.locator('.rpr-toolbar strong').textContent(),
     'Queue',
   );
@@ -150,6 +155,7 @@ try {
     await page.evaluate(() => details.view.getDisplayText()),
     'Rock Paper Reader — Article',
   );
+  assert.equal(await page.evaluate(() => details.view.getIcon()), 'file-text');
   assert.ok(
     await page.evaluate(async () => {
       const article = details.view;

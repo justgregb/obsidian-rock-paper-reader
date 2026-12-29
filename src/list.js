@@ -46,7 +46,7 @@ export class QueueView extends ReaderPane {
     return LIST;
   }
   getIcon() {
-    return 'book-marked';
+    return 'gallery-vertical-end';
   }
   async mount(root, head) {
     this.count = el(head, 'span', 'rpr-count');
@@ -197,7 +197,7 @@ export class ArticleView extends ReaderPane {
     return ARTICLE;
   }
   getIcon() {
-    return 'text-quote';
+    return 'file-text';
   }
   mount(root) {
     this.panel = el(root, 'div', 'rpr-article');

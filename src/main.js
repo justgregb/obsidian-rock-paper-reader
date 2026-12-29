@@ -658,12 +658,7 @@ class Preferences extends PluginSettingTab {
     );
 
     const footer = el(root, 'p', 'setting-item-description');
-    const support = el(
-      footer,
-      'a',
-      'external-link',
-      'Buy me a coffee on Ko-fi',
-    );
+    const support = el(footer, 'a', 'external-link', 'Buy me a cuppa');
     support.href = fundingUrl;
     support.target = '_blank';
     support.rel = 'noopener noreferrer';

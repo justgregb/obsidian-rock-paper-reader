@@ -1,13 +1,21 @@
 name: Release Obsidian plugin
 on:
   push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    tags: ['*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build
+        required: true
+        type: string
 
 permissions: {}
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.tag || github.ref_name }}
     permissions:
       contents: write
       id-token: write
@@ -15,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.VERSION }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -22,8 +31,9 @@ jobs:
           package-manager-cache: false
       - name: Check release version
         run: |
-          test "$GITHUB_REF_NAME" = "$(node -p "require('./manifest.json').version")"
-          test -s "releases/$GITHUB_REF_NAME.md"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$VERSION" = "$(node -p "require('./manifest.json').version")"
+          test -s "releases/$VERSION.md"
       - name: Build and verify
         run: |
           npm ci --ignore-scripts
@@ -41,7 +51,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "Rock Paper Reader $GITHUB_REF_NAME" \
-            --notes-file "releases/$GITHUB_REF_NAME.md" \
+          gh release create "$VERSION" --verify-tag \
+            --title "Rock Paper Reader $VERSION" \
+            --notes-file "releases/$VERSION.md" \
             main.js manifest.json styles.css

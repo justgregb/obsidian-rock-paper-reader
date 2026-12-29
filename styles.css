@@ -222,7 +222,7 @@
   min-height: 40px;
   min-width: 40px;
 }
-.is-mobile .rpr-list .rpr-title-row button.rpr-btn,
+.is-mobile .rpr-list .rpr-details > button.rpr-btn,
 .is-mobile .rpr .rpr-tip button.rpr-btn,
 .is-mobile .rpr-list .rpr-actions button.rpr-btn {
   min-width: 44px;
@@ -259,20 +259,6 @@
   min-width: 0;
   text-wrap: balance;
   overflow-wrap: anywhere;
-}
-.rpr-list .rpr-title-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-.rpr-list .rpr-title-row .rpr-icon-btn {
-  margin-top: -4px;
-  margin-inline: 0 -7px;
-}
-.is-mobile .rpr-list .rpr-title-row .rpr-icon-btn {
-  margin-top: -9px;
-  margin-inline-end: -12px;
 }
 .rpr-list .rpr-byline {
   min-width: 0;
@@ -350,6 +336,18 @@
   margin-top: 8px;
   font-size: 0.94em;
   color: var(--rpr-muted);
+}
+.rpr-list .rpr-details > button.rpr-btn {
+  display: flex;
+  width: 100%;
+  margin-top: 12px;
+  min-height: 32px;
+  background: var(--rpr-tint);
+  color: var(--text-normal);
+  font-size: inherit;
+}
+.rpr-list .rpr-details > button.rpr-btn:hover {
+  background: var(--interactive-hover, var(--rpr-tint));
 }
 .rpr-list .rpr-highlights {
   margin-top: 12px;

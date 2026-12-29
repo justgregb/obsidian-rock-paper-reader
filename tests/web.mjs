@@ -461,15 +461,25 @@ try {
   );
   await showPane('Article');
   assert.equal(await page.locator('.rpr-highlights button').count(), 0);
-  const archiveIcon = page.locator('.rpr-title-row button');
-  await checkIcon(archiveIcon, 'Archive');
+  const archiveAction = page.locator('.rpr-details > button');
+  assert.equal(await archiveAction.textContent(), 'Archive');
+  assert.equal(await archiveAction.getAttribute('aria-label'), 'Archive');
+  assert.equal(await page.locator('.rpr-intro button').count(), 0);
+  const position = await archiveAction.boundingBox();
+  assert.ok(position.height >= 44);
+  const facts = await page.locator('.rpr-data').boundingBox();
+  const highlights = await page.locator('.rpr-highlights').boundingBox();
+  assert.ok(position.y >= facts.y + facts.height);
+  assert.ok(position.y + position.height <= highlights.y);
+  assert.equal(position.x, facts.x);
+  assert.equal(position.width, facts.width);
   await page.evaluate(() => plugin.configure({ archive: '' }));
   assert.equal(
-    await page.locator('.rpr-title-row button,.rpr-footer button').count(),
+    await page.locator('.rpr-details > button,.rpr-footer button').count(),
     0,
   );
   await page.evaluate(() => plugin.configure({ archive: 'done' }));
-  await checkIcon(archiveIcon, 'Archive');
+  assert.equal(await archiveAction.count(), 1);
   assert.equal(await page.locator('.rpr-footer button').count(), 1);
   const sidebarQuote = page.locator('.rpr-quote').first();
   const actionVisibility = () =>
@@ -581,7 +591,7 @@ try {
   assert.equal(await page.locator('.rpr-percent').count(), 0);
   await showPane('Article');
   await page.evaluate(() => (app.workspace.activeLeaf = details));
-  await page.click('.rpr-title-row button');
+  await page.click('.rpr-details > button');
   await page.waitForFunction(() => reader?.session.row.file === next);
   assert.ok(await page.evaluate(() => right.collapsed));
   await page.evaluate(() => {
@@ -689,7 +699,7 @@ try {
   assert.match(await sidebarQuote.textContent(), /in the distance\.$/);
   const copyAll = page.locator('.rpr-highlights button');
   await checkIcon(copyAll, 'Copy all highlights with source');
-  assert.equal(await page.locator('.rpr-title-row button').count(), 0);
+  assert.equal(await page.locator('.rpr-details > button').count(), 0);
   await copyAll.click();
   await copyAll.locator('[data-i="check"]').waitFor();
   await copyAll.locator('[data-i="copy"]').waitFor();
@@ -908,15 +918,18 @@ try {
         title: 'Very long title '.repeat(8),
         author: 'Alex Rivers, Sam Carter, Kim James, Jo Lee, Evelyn Wells',
       },
-      { tags: [], marks: [] },
+      { tags: ['#reading', '#longform'], marks: [] },
     );
     panel.contentEl.style.flexBasis = '210px';
   });
   assert.ok(
     await page.locator('.rpr-article').evaluate((panel) => {
       const name = panel.querySelector('.rpr-name'),
-        credit = panel.querySelector('.rpr-byline');
+        credit = panel.querySelector('.rpr-byline'),
+        archive = panel.querySelector('.rpr-tags + button');
       return (
+        archive?.offsetWidth === name.offsetWidth &&
+        panel.querySelectorAll('.rpr-details button').length === 1 &&
         [panel, name, credit].every((el) => el.scrollWidth <= el.clientWidth) &&
         name.offsetHeight > 40 &&
         credit.offsetHeight > 30

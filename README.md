@@ -104,7 +104,7 @@ If the article text, status or reading position changes elsewhere while you’re
 
 ## Archive an article
 
-Choose **Archive** at the end of the note or use the archive icon beside the title in the Article panel. This changes the article’s status and clears its saved progress, including the three properties above. The file and its highlights stay where they are. You have eight seconds to choose **Undo**. It restores the previous status and progress if the note hasn’t changed.
+Choose **Archive** at the end of the note or below the details in the Article panel. This changes the article’s status and clears its saved progress, including the three properties above. The file and its highlights stay where they are. You have eight seconds to choose **Undo**. It restores the previous status and progress if the note hasn’t changed.
 
 The next article opens automatically. Undo takes you back to your place unless you’ve started reading the next article or switched away. If you archive the last one in the list, the previous one opens. If the queue is empty, the finished article stays open.
 

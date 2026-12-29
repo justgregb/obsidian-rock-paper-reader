@@ -278,7 +278,7 @@ try {
         reader.interact();
         reader.page.scrollTop = 740;
         reader.session.pending = { percent: 35, position: '', at: Date.now() };
-        await pane.panel.querySelector('.rpr-title-row button').onclick();
+        await pane.archiveControl.onclick();
       },
       true,
     );

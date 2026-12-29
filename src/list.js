@@ -247,7 +247,7 @@ export class ArticleView extends ReaderPane {
       this.articleKey = null;
       this.body = null;
       this.marks = null;
-      this.titleRow = null;
+      this.details = null;
       this.archiveControl = null;
       this.heading.hidden = false;
       panel.replaceChildren();
@@ -308,6 +308,8 @@ export class ArticleView extends ReaderPane {
         this.heading.hidden = false;
         panel.replaceChildren();
         this.articleKey = null;
+        this.details = null;
+        this.archiveControl = null;
         this.body = null;
         this.marks = null;
         el(
@@ -322,10 +324,7 @@ export class ArticleView extends ReaderPane {
     const panel = this.panel;
     const frag = this.doc.createDocumentFragment();
     const intro = el(frag, 'div', 'rpr-intro');
-    this.titleRow = el(intro, 'div', 'rpr-title-row');
-    el(this.titleRow, 'div', 'rpr-name', row.title);
-    this.archiveControl = null;
-    this.updateArchive(row);
+    el(intro, 'div', 'rpr-name', row.title);
     const credit = el(intro, 'div', 'rpr-credit');
     if (row.author) el(credit, 'span', 'rpr-byline', row.author);
     if (row.site) {
@@ -338,7 +337,8 @@ export class ArticleView extends ReaderPane {
       link.rel = 'noopener noreferrer';
       setIcon(el(link, 'span', 'rpr-icon'), 'external-link');
     }
-    const details = el(frag, 'dl', 'rpr-data');
+    this.details = el(frag, 'div', 'rpr-details');
+    const details = el(this.details, 'dl', 'rpr-data');
     for (const [name, value] of [
       ['Published', displayDate(row.published)],
       ['Saved', displayDate(row.created)],
@@ -350,9 +350,10 @@ export class ArticleView extends ReaderPane {
       el(pair, 'dd', '', value);
     }
     if (tags.length) {
-      const group = el(frag, 'div', 'rpr-tags');
+      const group = el(this.details, 'div', 'rpr-tags');
       for (const tag of tags) el(group, 'span', '', tag);
     }
+    this.updateArchive(row);
     if (marks.length) {
       const heading = el(frag, 'div', 'rpr-highlights', 'Highlights');
       el(heading, 'span', 'rpr-count', String(marks.length));
@@ -382,7 +383,7 @@ export class ArticleView extends ReaderPane {
     this.track(this.p.reader);
   }
   updateArchive(row = this.p.library.rows.get(this.articleFile)?.row) {
-    if (!this.titleRow || !row || this.articleFile !== row.file) return;
+    if (!this.details || !row || this.articleFile !== row.file) return;
     this.status = row.status;
     if (!canArchive(row, this.p.cfg)) {
       this.archiveControl?.remove();
@@ -390,7 +391,7 @@ export class ArticleView extends ReaderPane {
     } else if (!this.archiveControl) {
       const file = row.file;
       this.archiveControl = button(
-        this.titleRow,
+        this.details,
         'archive',
         'Archive',
         async () => {
@@ -400,7 +401,10 @@ export class ArticleView extends ReaderPane {
           this.p.focusArticle();
           await reader.archive();
         },
+        'Archive',
       );
+    } else if (this.archiveControl.parentNode !== this.details) {
+      this.details.append(this.archiveControl);
     }
   }
   async readerFor(file) {

@@ -186,3 +186,21 @@ test('cold cache skips only known inactive notes and promotes them before queue 
   await lib.refresh(cfg, false);
   assert.equal(lib.rows.get(files[0]).row.status, 'waiting');
 });
+
+test('empty Queue distinguishes folder, type and status problems without rereading notes', async () => {
+  const { lib, files, stats } = fixture();
+  const custom = { ...cfg, property: 'reading-state' };
+  assert.match(lib.setupHint(custom), /Web Clipper/);
+  files[0].raw = 'A plain note';
+  await lib.refresh(custom, true);
+  assert.match(lib.setupHint(custom), /type: clipping/);
+  files[0].raw = raw;
+  files[0].stat.mtime++;
+  await lib.refresh(custom, true);
+  assert.match(lib.setupHint(custom), /reading-state/);
+  files[0].raw = raw.replace('status: waiting', 'reading-state: read');
+  files[0].stat.mtime++;
+  await lib.refresh(custom, true);
+  assert.equal(lib.setupHint(custom), '');
+  assert.equal(stats.reads, 3);
+});

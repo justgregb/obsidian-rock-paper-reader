@@ -1,6 +1,7 @@
 import {
   Plugin,
   MarkdownView,
+  AbstractInputSuggest,
   PluginSettingTab,
   Setting,
   Notice,
@@ -364,6 +365,7 @@ export default class RockPaperReader extends Plugin {
       await this.syncView();
     } else {
       this.reader?.updateArchive();
+      this.article()?.updateArchive();
       if (!membership && !progress) return;
       this.reader?.stopRestore();
     }
@@ -386,11 +388,7 @@ export default class RockPaperReader extends Plugin {
     if (source || membership || this.library.hasChanges())
       await this.reload(false);
   }
-  async clips() {
-    await this.library.refresh(this.cfg, false);
-    return this.library.items(this.cfg, this.local);
-  }
-  async open(mode = 'list', file, pane = false) {
+  async open(mode = 'list', file, pane = false, returnPoint) {
     try {
       const ws = this.app.workspace;
       if (this.opening || this.closed) return;
@@ -401,7 +399,9 @@ export default class RockPaperReader extends Plugin {
       try {
         if (mode === 'continue') {
           await this.reader?.flush();
-          await this.reload();
+          // Initial indexing, file events and foreground reconciliation keep
+          // Queue current. Drain pending edits without walking the folder again.
+          if (this.library.hasChanges()) await this.reload(false);
           const recent = this.recent;
           if (!recent) return await this.showPane(LIST);
           file = recent.file;
@@ -465,7 +465,8 @@ export default class RockPaperReader extends Plugin {
             active: true,
             state: { mode: 'preview', source: false },
           });
-        if (mode === 'continue') this.previews.delete(leaf.view);
+        if (returnPoint) this.previews.set(leaf.view, { file, returnPoint });
+        else if (mode === 'continue') this.previews.delete(leaf.view);
         if (leaf.view.getMode() !== 'preview') {
           const state = leaf.getViewState();
           await leaf.setViewState({
@@ -488,12 +489,47 @@ export default class RockPaperReader extends Plugin {
     }
   }
 }
+class FolderSuggest extends AbstractInputSuggest {
+  constructor(app, input) {
+    super(app, input);
+    this.folderInput = input;
+    this.vault = app.vault;
+    this.limit = 12;
+    // Reuse a single folder snapshot for each typing session.
+    input.addEventListener('blur', () => {
+      this.folders = null;
+    });
+  }
+  getSuggestions(value) {
+    const query = value.trim().toLowerCase();
+    const matches = [];
+    this.folders ??= this.vault.getAllFolders(false);
+    for (const folder of this.folders) {
+      if (folder.path.toLowerCase().includes(query)) matches.push(folder);
+      if (matches.length === this.limit) break;
+    }
+    return matches;
+  }
+  renderSuggestion(folder, el) {
+    el.textContent = folder.path;
+  }
+  selectSuggestion(folder) {
+    this.setValue(folder.path);
+    this.close();
+    this.folderInput.blur();
+  }
+}
 class Preferences extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
   }
+  hide() {
+    this.suggest?.close();
+    this.suggest = null;
+  }
   display() {
+    this.hide();
     const root = this.containerEl;
     const plugin = this.plugin;
     const cfg = plugin.cfg;
@@ -519,17 +555,14 @@ class Preferences extends PluginSettingTab {
       this.display();
     };
 
-    plugin
-      .clips()
-      .then((items) => {
+    plugin.library
+      .statusCounts(cfg)
+      .then((counts) => {
         if (!main.isConnected) return;
+        const count = counts.get(cfg.queueStatus) ?? 0;
         const statuses = [
           ...new Set(
-            [
-              cfg.queueStatus,
-              cfg.archive,
-              ...items.map((a) => a.status),
-            ].filter(Boolean),
+            [cfg.queueStatus, cfg.archive, ...counts.keys()].filter(Boolean),
           ),
         ].sort();
         const names = new Map();
@@ -554,21 +587,18 @@ class Preferences extends PluginSettingTab {
               }
             });
         };
-        const count = items.filter((a) => a.status === cfg.queueStatus).length;
         const queueOptions = statuses
           .filter((v) => v !== cfg.archive)
           .map((v) => [v, nameOf(v)]);
         if (!cfg.queueStatus) queueOptions.unshift(['', 'Choose a status']);
-        const queueDesc = !validFolder(cfg.folder)
-          ? 'Enter your clippings folder below.'
-          : !cfg.queueStatus
-            ? !items.length
-              ? 'Use Web Clipper to save an article in ' + cfg.folder + '.'
-              : 'Choose the status your Web Clipper template assigns to new articles.'
+        const queueDesc =
+          (!counts.size && plugin.library.setupHint(cfg)) ||
+          (!cfg.queueStatus
+            ? 'Choose the status your Web Clipper template assigns to new articles.'
             : count +
               (count === 1 ? ' article in ' : ' articles in ') +
               cfg.folder +
-              (count === 1 ? ' has this status.' : ' have this status.');
+              (count === 1 ? ' has this status.' : ' have this status.'));
         choice(
           'queue',
           'Show in Queue',
@@ -623,6 +653,8 @@ class Preferences extends PluginSettingTab {
         .setDesc(desc)
         .addText((t) => {
           t.setValue(cfg[key]);
+          if (key === 'folder')
+            this.suggest = new FolderSuggest(this.app, t.inputEl);
           t.inputEl.onblur = () => {
             const value = t.getValue().trim();
             if (value === cfg[key] || !main.isConnected) return;
@@ -634,6 +666,7 @@ class Preferences extends PluginSettingTab {
             save({ [key]: value, queueStatus: '', archive: '' });
           };
           t.inputEl.onkeydown = (e) => {
+            if (e.defaultPrevented) return;
             if (e.key === 'Enter') t.inputEl.blur();
             if (e.key === 'Escape') {
               e.stopPropagation();

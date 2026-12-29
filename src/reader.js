@@ -1,4 +1,4 @@
-import { keyHints, neighbor } from './actions.js';
+import { neighbor, readerKey } from './actions.js';
 import { Component, Platform } from 'obsidian';
 import { offerUndo } from './undo.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from './notes.js';
 import { capture, restore, lineMap } from './position.js';
 import { planHighlight, selectedPassage } from './highlights.js';
-import { el, button, report, copyQuote } from './ui.js';
+import { el, button, report, copyButton } from './ui.js';
 
 function samePosition(previous, pos) {
   return (
@@ -64,22 +64,20 @@ export class ReadingSession extends Component {
   onload() {
     const s = this.session;
     const root = this.view.contentEl;
+    const previous = this.p.previews.get(this.view);
+    const returning =
+      previous?.file === s.row.file && previous.page === this.page;
+    // Hiding Properties can also shift a reused preview when switching back.
+    const top =
+      returning && this.page.clientHeight ? this.page.scrollTop : null;
     root.classList.add('rpr-reader-host');
     this.page.classList.add('rpr-reading');
     this.contentEl = el(root, 'div', 'rpr rpr-tools');
-    this.hints = el(this.contentEl, 'div', 'rpr-hints');
     this.tip = el(this.contentEl, 'div', 'rpr-tip');
     this.tip.hidden = true;
     this.registerDomEvent(this.doc, 'keydown', (e) => this.keys(e), true);
-    this.registerDomEvent(this.doc, 'keyup', (e) => {
-      if (e.key === 'Shift') {
-        this.hideKeys();
-        this.offerSoon();
-      }
-    });
     this.registerDomEvent(this.doc, 'visibilitychange', () => {
       if (this.doc.hidden) {
-        this.hideKeys();
         this.tip.hidden = true;
         this.background = true;
         this.flush();
@@ -92,10 +90,7 @@ export class ReadingSession extends Component {
         }
       }
     });
-    const checkpoint = () => {
-      this.hideKeys();
-      this.flush();
-    };
+    const checkpoint = () => this.flush();
     this.registerDomEvent(this.win, 'blur', checkpoint);
     this.registerDomEvent(this.win, 'pagehide', checkpoint);
     this.registerDomEvent(this.win, 'pageshow', (e) => {
@@ -106,7 +101,6 @@ export class ReadingSession extends Component {
       this.doc,
       'pointerdown',
       (e) => {
-        this.hideKeys();
         if (!this.tip.contains(e.target)) this.tip.hidden = true;
         this.selecting = this.body.contains(e.target);
         if (this.selecting) this.interact();
@@ -199,6 +193,7 @@ export class ReadingSession extends Component {
           s.width = this.page.clientWidth;
           return;
         }
+        this.engaged = true;
         if (!this.p.cfg.remember || !inQueue(s.row, this.p.cfg)) return;
         s.intent = true;
         // Snapshot while the leaf is still mounted. A close/file switch can
@@ -235,9 +230,11 @@ export class ReadingSession extends Component {
       this.passages?.invalidate();
     });
     this.updateArchive();
-    const previous = this.p.previews.get(this.view);
     this.p.previews.set(this.view, { file: s.row.file, page: this.page });
-    this.resume(previous?.file !== s.row.file || previous.page !== this.page);
+    if (top !== null && this.page.scrollTop !== top) this.page.scrollTop = top;
+    if (previous?.returnPoint && previous.file === s.row.file)
+      this.restoreSoon(previous.returnPoint);
+    else this.resume(!returning);
   }
   // Native previews virtualize sections. Share one observer for the footer
   // and passage index, and stop observing when neither feature is present.
@@ -303,13 +300,15 @@ export class ReadingSession extends Component {
       restore(this.page, this.preview, s.map, pos);
       s.top = this.page.scrollTop;
     };
-    this.restoreTimers = [0, 120, 450].map((delay) => setTimeout(apply, delay));
+    apply();
+    this.restoreTimers = [120, 450].map((delay) => setTimeout(apply, delay));
   }
   stopRestore() {
     for (const t of this.restoreTimers ?? []) clearTimeout(t);
     this.restoreTimers = [];
   }
   interact() {
+    this.engaged = true;
     this.foregroundAt = 0;
     this.resumeOnReturn = false;
     const s = this.session;
@@ -325,7 +324,6 @@ export class ReadingSession extends Component {
     const top =
       this.valid() && this.page.clientHeight ? this.page.scrollTop : null;
     this.disposed = true;
-    this.hideKeys();
     clearTimeout(this.offerTimer);
     this.stopRestore();
     this.previewObserver.disconnect();
@@ -426,7 +424,7 @@ export class ReadingSession extends Component {
       this.p.library.saved(s.row.file, updated, s.row);
       this.stamp = this.p.library.stamp(s.row.file);
       if (!this.p.closed && this.valid()) {
-        this.p.article()?.acceptSave(s.row.file, sameBody && !rebased);
+        this.p.article()?.acceptSave(s.row, sameBody && !rebased);
       }
       return true;
     });
@@ -506,24 +504,32 @@ export class ReadingSession extends Component {
       const { file, title } = s.row;
       const path = file.path;
       const pos = this.takePosition();
+      // Keep an ephemeral return point even if progress saving is off.
+      const place = pos ?? capture(this.page, this.preview, s.map);
       const local =
         !this.p.cfg.sync && pos ? pos : this.p.local.positions?.[path];
-      let before;
+      const before = s.note;
+      const minutes = s.row.minutes;
+      const pending = pos && this.p.cfg.sync ? pos : null;
       try {
-        // Materialize the pre-archive position for Undo without committing
-        // an intermediate progress-only revision to Obsidian Sync.
-        await this.write(s, (n) => {
-          const prior =
-            pos && this.p.cfg.sync ? patchNote(n, progressPatch(pos)) : n;
-          before = prior;
-          return patchNote(prior, changes);
-        });
+        // Defer preparing the previous position until Undo is actually used.
+        await this.write(s, (n) => patchNote(n, changes));
       } catch (error) {
         if (pos && !s.pending) s.pending = pos;
         throw error;
       }
       s.pending = null;
-      undo = { file, path, title, before, after: s.note.raw, local };
+      undo = {
+        file,
+        path,
+        title,
+        before,
+        after: s.note.raw,
+        local,
+        place,
+        pending,
+        minutes,
+      };
       if (this.p.local.positions?.[path]) {
         delete this.p.local.positions[s.row.file.path];
         this.p.remember(s.row.file);
@@ -533,7 +539,10 @@ export class ReadingSession extends Component {
       await this.p.reload(false);
       if (!this.valid() || this.app.workspace.activeLeaf !== this.leaf) return;
       const row = this.p.rows.find((a) => a.file === next) ?? this.p.rows[0];
-      if (row) await this.p.open('note', row.file);
+      if (row && (await this.p.open('note', row.file))) {
+        const opened = this.p.reader;
+        if (opened?.view.file === row.file) undo.successor = opened;
+      }
     } finally {
       s.busy = s.archiving = false;
       if (undo) offerUndo(this.p, this.doc, undo);
@@ -583,12 +592,7 @@ export class ReadingSession extends Component {
       },
     );
     if (remove)
-      button(tip, 'copy', 'Copy with source', async () => {
-        const row = this.session.row;
-        check();
-        await copyQuote(this.win, this.app, row, passage.text);
-        tip.hidden = true;
-      });
+      copyButton(tip, this.app, this.session.row, passage.text, check);
     // Always measure against the whole reading area, even after a menu near the edge.
     tip.style.left = '0px';
     tip.hidden = false;
@@ -648,10 +652,6 @@ export class ReadingSession extends Component {
       s.busy = false;
     }
   }
-  hideKeys() {
-    clearTimeout(this.keyTimer);
-    if (this.hints?.firstChild) this.hints.replaceChildren();
-  }
   keys(e) {
     if (
       this.app.workspace.activeLeaf !== this.leaf ||
@@ -671,22 +671,17 @@ export class ReadingSession extends Component {
       !this.leaf.containerEl?.contains(target)
     )
       return;
-    if (target.isContentEditable || target.closest('input,textarea,select'))
+    if (
+      target.isContentEditable ||
+      target.closest(
+        'input,textarea,select,[role="textbox"],.cm-editor,.metadata-container',
+      )
+    )
       return;
-    if (e.key === 'Shift') {
-      if (!e.repeat)
-        this.keyTimer = setTimeout(() => {
-          this.hints.replaceChildren();
-          const pairs = keyHints(this.p, this);
-          for (const [key, name] of pairs) {
-            const pair = el(this.hints, 'span', '');
-            el(pair, 'kbd', '', key);
-            el(pair, 'span', '', name);
-          }
-        }, 180);
+    if (e.key.length === 1 && e.key !== ' ') {
+      readerKey(this.p, e);
       return;
     }
-    this.hideKeys();
     const key = e.key.toLowerCase();
     if (
       [

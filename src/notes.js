@@ -103,12 +103,14 @@ function savedAt(created, ctime) {
 export function summary(file, parsed, cfg, minutes) {
   const { meta: m, body } = parsed;
   const status =
-    Object.hasOwn(m, cfg.property) && typeof m[cfg.property] === 'string'
+    Object.hasOwn(m, cfg.property) &&
+    typeof m[cfg.property] === 'string' &&
+    m[cfg.property].trim()
       ? m[cfg.property]
       : '';
   const created = clean(m.created);
   const title = clean(m.title) || file.basename,
-    author = clean(m.author),
+    author = clean(m.author).trim(),
     url = clean(m.url || m.source);
   let site = '';
   try {
@@ -150,6 +152,7 @@ export function readProgress(m) {
 }
 export function queueTime(row, remember) {
   const percent = remember && row.progress?.percent;
+  if (percent === 100) return '';
   if (!(percent > 0 && percent < 100)) return row.minutes + ' min';
   return (
     Math.max(1, Math.ceil((row.minutes * (100 - percent)) / 100)) + ' min left'

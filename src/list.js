@@ -1,8 +1,8 @@
 import { ItemView, Keymap, Platform, setIcon } from 'obsidian';
-import { queueTime } from './notes.js';
+import { queueTime, canArchive } from './notes.js';
 import { followPassages, mountedMarks } from './current.js';
 import { notePassages, displayDate } from './article.js';
-import { el, button, copyQuote } from './ui.js';
+import { el, button, copyButton } from './ui.js';
 
 // Keep the original queue ID to preserve existing workspace layouts.
 export const LIST = 'rock-paper-reader-list';
@@ -85,10 +85,10 @@ export class QueueView extends ReaderPane {
       if (await this.p.open('note', file, Keymap.isModEvent(event)))
         this.closeDrawer();
     };
-    return { button, title, meta, author, time };
+    return { button, title, author, time };
   }
   updateRow(node, row) {
-    const { button, title, author, time, meta } = node;
+    const { button, title, author, time } = node;
     const remember = this.p.cfg.remember;
     if (
       node.row === row &&
@@ -102,22 +102,18 @@ export class QueueView extends ReaderPane {
       button.dataset.path = row.file.path;
     if (button.title !== row.title)
       title.textContent = button.title = row.title;
-    const credit = row.author || row.site || 'Clipping';
+    const credit = row.author || row.site;
     if (author.textContent !== credit) author.textContent = credit;
-    const percent = remember && row.progress?.percent;
-    if (percent >= 5 && percent < 100) {
-      if (!node.progress) {
-        node.progress = el(meta, 'span', 'rpr-percent');
-        meta.insertBefore(node.progress, time);
-      }
-      if (node.progress.textContent !== percent + '%')
-        node.progress.textContent = percent + '%';
-    } else if (node.progress) {
-      node.progress.remove();
-      node.progress = null;
-    }
     const label = queueTime(row, remember);
-    if (time.textContent !== label) time.textContent = label;
+    if (!label) {
+      if (!time.firstElementChild) {
+        time.replaceChildren();
+        const tick = el(time, 'span', 'rpr-icon rpr-finished');
+        tick.setAttribute('role', 'img');
+        tick.setAttribute('aria-label', 'Finished');
+        setIcon(tick, 'check');
+      }
+    } else if (time.textContent !== label) time.textContent = label;
   }
   updateVisibleRow(row) {
     const node = this.nodes?.get(row.file);
@@ -158,13 +154,11 @@ export class QueueView extends ReaderPane {
       this.count.textContent = String(rows.length);
     if (!rows.length) {
       const msg = (this.empty ??= el(target, 'div', 'rpr-empty'));
-      const text = !this.app.vault.getAbstractFileByPath(this.p.cfg.folder)
-        ? 'Choose a clippings folder in Rock Paper Reader settings.'
-        : !this.p.cfg.queueStatus
+      const text =
+        this.p.library.setupHint(this.p.cfg) ||
+        (!this.p.cfg.queueStatus
           ? 'Choose a Queue status in Rock Paper Reader settings.'
-          : !this.p.library.hasClips()
-            ? 'Save an article with Web Clipper to start reading.'
-            : 'All caught up';
+          : 'All caught up');
       if (msg.textContent !== text) msg.textContent = text;
     } else if (this.empty) {
       this.empty.remove();
@@ -227,15 +221,17 @@ export class ArticleView extends ReaderPane {
     )
       this.stopTracking = followPassages(reader, this.entries, this.panel);
   }
-  acceptSave(file, sameBody) {
+  acceptSave(row, sameBody) {
+    const { file } = row;
     if (this.articleFile !== file) return;
     if (
       sameBody &&
       this.articleKey &&
       this.body === this.p.library.active?.note?.body
-    )
+    ) {
       this.articleStamp = this.p.library.stamp(file);
-    else {
+      if (this.status !== row.status) this.updateArchive(row);
+    } else {
       this.articleStamp = null;
       this.updateArticle();
     }
@@ -251,6 +247,8 @@ export class ArticleView extends ReaderPane {
       this.articleKey = null;
       this.body = null;
       this.marks = null;
+      this.titleRow = null;
+      this.archiveControl = null;
       this.heading.hidden = false;
       panel.replaceChildren();
       panel.scrollTop = 0;
@@ -277,7 +275,8 @@ export class ArticleView extends ReaderPane {
       .then(({ note, row }) => {
         if (!current()) return;
         if (!note) throw Error('This note is not a clipping.');
-        if (this.body !== note.body) {
+        const bodyChanged = this.body !== note.body;
+        if (bodyChanged) {
           this.body = note.body;
           this.marks = notePassages(note);
         }
@@ -293,13 +292,15 @@ export class ArticleView extends ReaderPane {
           created: row.created,
           minutes: row.minutes,
           tags,
-          marks: this.marks,
         };
         // Progress-only saves must not interrupt selecting a quote or scrolling.
         const key = JSON.stringify(info);
-        if (key === this.articleKey) return;
+        if (!bodyChanged && key === this.articleKey) {
+          this.updateArchive(row);
+          return;
+        }
         this.articleKey = key;
-        this.showArticle(row, info);
+        this.showArticle(row, { tags, marks: this.marks });
       })
       .catch(() => {
         if (!current()) return;
@@ -321,7 +322,10 @@ export class ArticleView extends ReaderPane {
     const panel = this.panel;
     const frag = this.doc.createDocumentFragment();
     const intro = el(frag, 'div', 'rpr-intro');
-    el(intro, 'div', 'rpr-name', row.title);
+    this.titleRow = el(intro, 'div', 'rpr-title-row');
+    el(this.titleRow, 'div', 'rpr-name', row.title);
+    this.archiveControl = null;
+    this.updateArchive(row);
     const credit = el(intro, 'div', 'rpr-credit');
     if (row.author) el(credit, 'span', 'rpr-byline', row.author);
     if (row.site) {
@@ -352,14 +356,13 @@ export class ArticleView extends ReaderPane {
     if (marks.length) {
       const heading = el(frag, 'div', 'rpr-highlights', 'Highlights');
       el(heading, 'span', 'rpr-count', String(marks.length));
-      button(heading, 'copy', 'Copy all highlights with source', () =>
-        copyQuote(
-          this.doc.defaultView,
+      if (marks.length > 1)
+        copyButton(
+          heading,
           this.app,
           row,
           marks.map((mark) => mark.text),
-        ),
-      );
+        );
     }
     this.clearTracking();
     for (const mark of marks) {
@@ -370,9 +373,7 @@ export class ArticleView extends ReaderPane {
       button(actions, 'locate', 'Show in article', () =>
         this.jump(row.file, mark),
       );
-      button(actions, 'copy', 'Copy with source', () =>
-        copyQuote(this.doc.defaultView, this.app, row, mark.text),
-      );
+      copyButton(actions, this.app, row, mark.text);
     }
     const y = panel.scrollTop;
     this.heading.hidden = true;
@@ -380,12 +381,40 @@ export class ArticleView extends ReaderPane {
     panel.scrollTop = y;
     this.track(this.p.reader);
   }
+  updateArchive(row = this.p.library.rows.get(this.articleFile)?.row) {
+    if (!this.titleRow || !row || this.articleFile !== row.file) return;
+    this.status = row.status;
+    if (!canArchive(row, this.p.cfg)) {
+      this.archiveControl?.remove();
+      this.archiveControl = null;
+    } else if (!this.archiveControl) {
+      const file = row.file;
+      this.archiveControl = button(
+        this.titleRow,
+        'archive',
+        'Archive',
+        async () => {
+          const reader = await this.readerFor(file);
+          if (!reader?.archiveButton || reader.session.busy) return;
+          this.closeDrawer();
+          this.p.focusArticle();
+          await reader.archive();
+        },
+      );
+    }
+  }
+  async readerFor(file) {
+    if (this.disposed || this.p.opening || file !== this.p.currentFile())
+      return;
+    if (!this.p.reader?.valid() || this.p.reader.view.file !== file) {
+      if (!(await this.p.open('note', file))) return;
+    }
+    const reader = this.p.reader;
+    if (reader?.valid() && reader.view.file === file) return reader;
+  }
   async jump(file, mark) {
-    if (file !== this.p.currentFile()) return;
-    if (!this.p.reader?.valid() || this.p.reader.view.file !== file)
-      await this.p.open('note', file);
-    const r = this.p.reader;
-    if (!r?.valid() || r.view.file !== file) return;
+    const r = await this.readerFor(file);
+    if (!r) return;
     const { note } = await this.p.library.read(file, this.p.cfg);
     if (!r.valid() || r !== this.p.reader) return;
     if (

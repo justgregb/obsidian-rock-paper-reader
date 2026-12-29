@@ -59,6 +59,20 @@ try {
     /2 articles/,
   );
   const settings = page.locator('section');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const suggest = app.tab.suggest;
+      const label = document.createElement('span');
+      const matches = suggest.getSuggestions('sHeLf');
+      suggest.renderSuggestion(matches[0], label);
+      suggest.selectSuggestion(matches[0]);
+      const field = app.tab.containerEl.querySelector('input');
+      const result = [matches.length, label.textContent, field.value];
+      field.value = config.folder;
+      return result;
+    }),
+    [1, 'Shelf/Clippings', 'Shelf/Clippings'],
+  );
   const support = settings.getByRole('link', {
     name: 'Buy me a cuppa',
     exact: true,
@@ -201,6 +215,28 @@ try {
     ),
   );
   assert.ok(await page.locator('.metadata-container').isHidden());
+  // Native global hotkeys can consume characters even if checkCallback returns false.
+  assert.deepEqual(
+    await page.evaluate(() =>
+      Object.values(commands).flatMap((c) => c.hotkeys ?? []),
+    ),
+    [],
+  );
+  const typeLetters = async () => {
+    await page.evaluate(() => {
+      const field = leaf.view.contentEl.appendChild(
+        document.createElement('div'),
+      );
+      field.contentEditable = 'true';
+      field.className = 'cm-content';
+      field.focus();
+    });
+    await page.keyboard.type('hjek High');
+    assert.equal(await page.locator('.cm-content').textContent(), 'hjek High');
+    await page.locator('.cm-content').evaluate((el) => el.remove());
+    assert.equal(await writes(), 0);
+  };
+  await typeLetters();
   await page.evaluate(async () => {
     leaf.view.mode = 'source';
     await plugin.syncView();
@@ -211,6 +247,7 @@ try {
       .count(),
     0,
   );
+  await typeLetters();
   await page.keyboard.press('e');
   assert.equal(await writes(), 0);
   await page.evaluate(async () => {
@@ -239,17 +276,8 @@ try {
   assert.ok(await page.evaluate(() => !right.collapsed));
   assert.equal(await writes(), 0);
   await page.screenshot({ path: '.build/desktop.png' });
-  const top = () =>
-    page
-      .locator('.inline-title')
-      .evaluate((el) => el.getBoundingClientRect().top);
-  const titleTop = await top();
   await page.keyboard.down('Shift');
-  await page.waitForSelector('.rpr-hints kbd');
-  assert.equal(await top(), titleTop);
-  assert.ok(
-    !(await page.locator('.rpr-hints kbd').allTextContents()).includes('A'),
-  );
+  assert.equal(await page.locator('.rpr-hints').count(), 0);
   await page.keyboard.up('Shift');
   await page.keyboard.press('f');
   assert.equal(await page.locator('.rpr-list:visible').count(), 1);
@@ -362,7 +390,7 @@ try {
     });
   };
   await checkIcon(page.locator('.rpr-tip button'), 'Highlight');
-  await page.click('[aria-label="Highlight"]');
+  await page.keyboard.press('h');
   await page.waitForSelector('.rpr-reading mark');
   assert.equal(
     await page.locator('.rpr-reading mark').textContent(),
@@ -401,6 +429,11 @@ try {
   };
   await checkActions('.rpr-tip');
   await page.click('[aria-label="Copy with source"]');
+  await page.waitForSelector('.rpr-tip [data-i="check"]');
+  assert.equal(
+    await page.evaluate(() => notices.some((n) => n.startsWith('Copied'))),
+    false,
+  );
   assert.ok(
     (await page.evaluate(() => window.copied)).includes('example.org/books'),
   );
@@ -427,6 +460,17 @@ try {
     ),
   );
   await showPane('Article');
+  assert.equal(await page.locator('.rpr-highlights button').count(), 0);
+  const archiveIcon = page.locator('.rpr-title-row button');
+  await checkIcon(archiveIcon, 'Archive');
+  await page.evaluate(() => plugin.configure({ archive: '' }));
+  assert.equal(
+    await page.locator('.rpr-title-row button,.rpr-footer button').count(),
+    0,
+  );
+  await page.evaluate(() => plugin.configure({ archive: 'done' }));
+  await checkIcon(archiveIcon, 'Archive');
+  assert.equal(await page.locator('.rpr-footer button').count(), 1);
   const sidebarQuote = page.locator('.rpr-quote').first();
   const actionVisibility = () =>
     page
@@ -527,29 +571,37 @@ try {
   await page.waitForFunction(() => plugin.rows.length === 2);
   assert.equal(await writes(), beforeFinish + 2);
   assert.equal(await page.evaluate(() => notes.get(file)), expected);
-  assert.equal(
-    await page.evaluate(() => reader.session.row.file === next),
-    true,
+  await page.waitForFunction(
+    () =>
+      reader?.session.row.file === file &&
+      reader.page.scrollTop + reader.page.clientHeight >=
+        reader.page.scrollHeight - 2,
+  );
+  assert.equal(await page.locator('.rpr-row .rpr-finished').count(), 1);
+  assert.equal(await page.locator('.rpr-percent').count(), 0);
+  await showPane('Article');
+  await page.evaluate(() => (app.workspace.activeLeaf = details));
+  await page.click('.rpr-title-row button');
+  await page.waitForFunction(() => reader?.session.row.file === next);
+  assert.ok(await page.evaluate(() => right.collapsed));
+  await page.evaluate(() => {
+    reader.interact();
+    reader.page.scrollTop = 320;
+  });
+  await page.waitForFunction(() => reader.session.pending);
+  await page.click('.rpr-undo button');
+  await page.waitForFunction(() => plugin.rows.length === 2);
+  assert.ok(
+    await page.evaluate(
+      () => reader.session.row.file === next && reader.page.scrollTop === 320,
+    ),
   );
   await page.evaluate(() => plugin.open('note', file));
   await page.keyboard.press('e');
   await page.waitForFunction(() => reader?.session.row.file === next);
   await page.evaluate(() => plugin.dismissUndos());
-  // A single unfinished item should never show a section header.
-  await page.evaluate(async () => {
-    notes.set(
-      next,
-      notes
-        .get(next)
-        .replace(
-          'type: clipping',
-          'type: clipping\nreading-progress: 50\nlast-read: 2026-01-10T00:00:00.000Z',
-        ),
-    );
-    next.stat.mtime++;
-    await plugin.reload();
-    await plugin.open('note', next);
-  });
+  // The pending position on the successor was saved when we navigated away.
+  assert.match(await page.evaluate(() => notes.get(next)), /reading-progress:/);
   assert.equal(await page.locator('.rpr-section').count(), 0);
   assert.match(await page.locator('.rpr-time').textContent(), /min left$/);
   const lastOriginal = await page.evaluate(() => notes.get(next));
@@ -637,7 +689,10 @@ try {
   assert.match(await sidebarQuote.textContent(), /in the distance\.$/);
   const copyAll = page.locator('.rpr-highlights button');
   await checkIcon(copyAll, 'Copy all highlights with source');
+  assert.equal(await page.locator('.rpr-title-row button').count(), 0);
   await copyAll.click();
+  await copyAll.locator('[data-i="check"]').waitFor();
+  await copyAll.locator('[data-i="copy"]').waitFor();
   const allQuotes = await page.evaluate(() => copied);
   assert.ok(allQuotes.startsWith('> Along the shore 34'));
   assert.ok(allQuotes.includes('\n\n> Along the shore 40'));
@@ -834,6 +889,40 @@ try {
     .first()
     .click({ modifiers: ['Meta'] });
   await page.waitForFunction(() => window.lastRequestedPane === 'tab');
+  // Missing bylines and narrow layouts should use real metadata and never clip the title.
+  await page.evaluate(async () => {
+    const list = plugin.list();
+    const row = plugin.rows[0];
+    const node = list.nodes.get(row.file);
+    list.updateRow(node, { ...row, author: '', site: 'example.org' });
+    if (node.author.textContent !== 'example.org')
+      throw Error('Missing source fallback');
+    list.updateRow(node, { ...row, author: '', site: '' });
+    if (node.author.textContent) throw Error('Unexpected placeholder');
+    list.updateRow(node, row);
+    const panel = plugin.article();
+    await commands.article.callback();
+    panel.showArticle(
+      {
+        ...row,
+        title: 'Very long title '.repeat(8),
+        author: 'Alex Rivers, Sam Carter, Kim James, Jo Lee, Evelyn Wells',
+      },
+      { tags: [], marks: [] },
+    );
+    panel.contentEl.style.flexBasis = '210px';
+  });
+  assert.ok(
+    await page.locator('.rpr-article').evaluate((panel) => {
+      const name = panel.querySelector('.rpr-name'),
+        credit = panel.querySelector('.rpr-byline');
+      return (
+        [panel, name, credit].every((el) => el.scrollWidth <= el.clientWidth) &&
+        name.offsetHeight > 40 &&
+        credit.offsetHeight > 30
+      );
+    }),
+  );
   assert.deepEqual(await page.evaluate(() => window.clipboardCalls), [
     'writeText',
     'writeText',

@@ -28,21 +28,19 @@ To update manually, replace only `main.js`, `manifest.json` and `styles.css`, th
 
 ## Set up your queue
 
-If you already use Web Clipper, check the properties in your template. Rock Paper Reader looks for `type: clipping` and a single text property for the article’s status. You can also try it by saving this note in your vault’s `Clippings` folder.
+If you already use Web Clipper, check the properties in your template. Rock Paper Reader looks for `type: clipping` and a single text property for the article’s status. Here’s a short excerpt from [Om Malik’s interview with Brunello Cucinelli](https://om.co/2015/04/27/brunello-cucinelli-2/) using `unread` as the Queue status.
 
 ```markdown
 ---
 type: clipping
 status: unread
-title: A walk before sunset
-author: Alex Rivers
-source: https://example.org/a-walk
-published: 2026-03-08
-created: 2026-03-12
-tags: [walking]
+title: Interview with Brunello Cucinelli
+author: Om Malik
+source: https://om.co/2015/04/27/brunello-cucinelli-2/
+published: 2015-04-27
 ---
 
-Walking the same path every day allows you to notice the small things.
+I felt as if I had known him all of my life, just hadn’t met him.
 ```
 
 In **Settings → Rock Paper Reader**, check that **Clippings folder** matches the path from your vault root. The plugin also checks subfolders. If your template uses a different name for `status`, enter it under **Status property**. Changing either field resets both status choices.
@@ -65,11 +63,13 @@ Open the command palette and search for **Rock Paper Reader**.
 
 Queue and Article are separate sidebar tabs. Move or close either one with Obsidian’s usual controls.
 
+Queue shows the estimated time left as you read. A checkmark means you reached the end. The article stays in Queue until you archive it.
+
 Queue sorts by the date you saved each article (`created`). It uses the file’s creation time for articles saved on the same day or missing a date. Reading or editing an article won’t move it up the list.
 
 ### Highlights
 
-Select a passage and choose the highlighter. Tap a highlight to remove it or copy it with its source. In the Article tab, hover over a passage to see the controls for copying it or jumping to it in the note. On touchscreens these controls stay visible. To copy all the passages with one citation, use the copy icon beside **Highlights**.
+Select a passage and choose the highlighter. Tap a highlight to remove it or copy it with its source. In the Article tab, hover over a passage to see the controls for copying it or jumping to it in the note. On touchscreens these controls stay visible. With two or more highlights, the copy icon beside **Highlights** copies them together with one citation. A checkmark confirms the copy.
 
 In the Markdown file, a highlight looks like `==ordinary Markdown marks==`. A passage that includes bold text or a link may need several marks on one line. You can still copy or remove them together. Highlights in separate paragraphs stay separate. The plugin skips code, embedded notes and selections it can’t match reliably to the Markdown.
 
@@ -80,10 +80,9 @@ In the Markdown file, a highlight looks like `==ordinary Markdown marks==`. A pa
 | J / K | Next / previous clipping |
 | H | Highlight selection |
 | E | Archive clipping |
-| Hold Shift | Show shortcut hints |
 | Esc | Dismiss highlight controls |
 
-You can reassign J, K, H and E in **Settings → Hotkeys**. Navigation stops at either end of the queue. Switching back to an open tab keeps your place.
+These single letters work only in a clipping’s Reading view. To use a different shortcut, assign one to the command in **Settings → Hotkeys**. Use a modifier such as Ctrl or Cmd so it won’t interfere with typing in other notes. Navigation stops at either end of the queue. Switching back to an open tab keeps your place.
 
 ## Pick up where you left off
 
@@ -105,9 +104,9 @@ If the article text, status or reading position changes elsewhere while you’re
 
 ## Archive an article
 
-**Archive** changes the article’s status and clears its saved progress, including the three properties above. The file and its highlights stay where they are. You have eight seconds to choose **Undo**. It restores the previous status and progress if the note hasn’t changed.
+Choose **Archive** at the end of the note or use the archive icon beside the title in the Article panel. This changes the article’s status and clears its saved progress, including the three properties above. The file and its highlights stay where they are. You have eight seconds to choose **Undo**. It restores the previous status and progress if the note hasn’t changed.
 
-The next article opens automatically. If you archive the last one in the list, the previous one opens. If the queue is empty, the finished article stays open.
+The next article opens automatically. Undo takes you back to your place unless you’ve started reading the next article or switched away. If you archive the last one in the list, the previous one opens. If the queue is empty, the finished article stays open.
 
 ## Privacy
 

@@ -28,7 +28,7 @@ export class Library {
     if (
       meta?.type !== 'clipping' ||
       typeof status !== 'string' ||
-      !status ||
+      !status.trim() ||
       status === cfg.queueStatus
     )
       return false;
@@ -67,14 +67,15 @@ export class Library {
     this.rows.set(file, { stamp, row });
     if (record.keep) this.active = record;
   }
-  saved(file, note, row) {
+  saved(file, note, row, activate = false) {
+    if (activate) this.requested = file;
     this.pending.delete(file);
     const record = {
       file,
       stamp: this.stamp(file),
       note,
       row,
-      keep: !this.active || this.active.file === file,
+      keep: activate || !this.active || this.active.file === file,
     };
     this.publish(record);
     this.dirty.delete(file);
@@ -191,9 +192,38 @@ export class Library {
       if (!this.rescan) this.indexed = true;
     }
   }
-  hasClips() {
-    for (const entry of this.rows.values()) if (entry.row) return true;
-    return false;
+  // The settings tab only needs counts, never full rows or reading positions.
+  async statusCounts(cfg) {
+    await this.refresh(cfg, false);
+    const counts = new Map();
+    for (const { row } of this.rows.values()) {
+      if (row?.status)
+        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+    }
+    return counts;
+  }
+  setupHint(cfg) {
+    if (!this.vault.getAbstractFileByPath(cfg.folder)?.children)
+      return 'Choose a clippings folder in Rock Paper Reader settings.';
+    if (!this.rows.size)
+      return 'Save a Web Clipper article in ' + cfg.folder + '.';
+    let hasClips = false;
+    for (const { row } of this.rows.values()) {
+      if (!row) continue;
+      hasClips = true;
+      if (row.status.trim()) return '';
+    }
+    if (!hasClips)
+      return (
+        'No clippings found in ' +
+        cfg.folder +
+        '. Check that your notes have type: clipping.'
+      );
+    return (
+      'Add a text value for “' +
+      cfg.property +
+      '” to your clippings, or choose a different Status property in Rock Paper Reader settings.'
+    );
   }
   item(file, cfg, local) {
     const row = this.rows.get(file)?.row;

@@ -204,11 +204,6 @@ try {
     overrides['rock-paper-reader:next'] = [{ modifiers: [], key: 'n' }];
     overrides['rock-paper-reader:previous'] = [];
   });
-  await desktop.keyboard.down('Shift');
-  await desktop.waitForSelector('.rpr-hints kbd');
-  const keys = await desktop.locator('.rpr-hints kbd').allTextContents();
-  assert.ok(keys.includes('N') && !keys.includes('J') && !keys.includes('K'));
-  await desktop.keyboard.up('Shift');
   await desktop.keyboard.press('j');
   assert.ok(await desktop.evaluate(() => reader.session.row.file === file));
   await desktop.keyboard.press('n');

@@ -1,5 +1,5 @@
 import { Notice } from 'obsidian';
-import { belongs, guard, summary } from './notes.js';
+import { belongs, guard, summary, progressPatch, patchNote } from './notes.js';
 import { el, report } from './ui.js';
 
 // Offer a brief undo that survives automatic navigation to the next clipping.
@@ -7,7 +7,18 @@ import { el, report } from './ui.js';
 export function offerUndo(
   plugin,
   doc,
-  { file, path, title, before, after, local },
+  {
+    file,
+    path,
+    title,
+    before,
+    after,
+    local,
+    successor,
+    place,
+    pending,
+    minutes,
+  },
 ) {
   if (plugin.closed) return;
   const fragment = doc.createDocumentFragment();
@@ -30,21 +41,36 @@ export function offerUndo(
     try {
       if (plugin.closed || path !== file.path || !belongs(file, plugin.cfg))
         throw Error('Cannot undo. The clipping moved.');
+      let restored;
       await plugin.app.vault.process(file, (current) => {
         guard(current, after);
-        return before.raw;
+        restored = pending ? patchNote(before, progressPatch(pending)) : before;
+        return restored.raw;
       });
       if (local) {
         (plugin.local.positions ??= {})[path] = local;
         plugin.remember(file);
       }
-      plugin.library.saved(file, before, summary(file, before, plugin.cfg));
-      if (plugin.reader?.session.row.file === file) {
-        await plugin.detach();
-        await plugin.syncView();
-      }
+      // Only give the restored snapshot the active cache slot if the next
+      // note is still untouched. Check again after the asynchronous refresh.
+      const canReturn = () =>
+        plugin.reader === successor &&
+        successor?.valid() &&
+        !successor.engaged &&
+        !successor.session.busy &&
+        !successor.range() &&
+        !plugin.opening &&
+        !plugin.closed &&
+        plugin.app.workspace.activeLeaf === successor.leaf;
+      plugin.library.saved(
+        file,
+        restored,
+        summary(file, restored, plugin.cfg, minutes),
+        canReturn(),
+      );
       await plugin.reload(false);
-      new Notice('Restored to Queue', 1500);
+      if (canReturn()) await plugin.open('note', file, false, place);
+      else new Notice('Restored to Queue', 1500);
     } catch (e) {
       report(e);
     }

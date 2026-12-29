@@ -77,6 +77,8 @@ const emitter = {
 const vault = {
   ...emitter,
   getName: () => 'Sample',
+  getAllFolders: () =>
+    ['Clippings', 'Shelf/Clippings', 'Other'].map((path) => ({ path })),
   getAbstractFileByPath: (p) =>
     p === config.folder ? { children: files } : null,
   cachedRead: async (f) => notes.get(f),
@@ -302,6 +304,15 @@ window.require = (name) => ({
     hide() {
       this.el?.remove();
     }
+  },
+  AbstractInputSuggest: class {
+    constructor(app, field) {
+      this.field = field;
+    }
+    setValue(value) {
+      this.field.value = value;
+    }
+    close() {}
   },
   PluginSettingTab: class {
     constructor(app) {

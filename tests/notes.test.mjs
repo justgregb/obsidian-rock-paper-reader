@@ -126,6 +126,9 @@ test('queue time honours progress and the remember setting', async () => {
   assert.equal(queueTime(article, false), '13 min');
   article.progress.percent = 99;
   assert.equal(queueTime(article, true), '1 min left');
+  article.progress.percent = 100;
+  assert.equal(queueTime(article, true), '');
+  assert.equal(queueTime(article, false), '13 min');
   article.progress.percent = 0;
   assert.equal(queueTime(article, true), '13 min');
 });

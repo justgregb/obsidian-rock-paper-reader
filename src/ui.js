@@ -25,14 +25,28 @@ export function button(parent, icon, name, action, label) {
   return b;
 }
 
-export async function copyQuote(win, app, row, text) {
-  await win.navigator.clipboard.writeText(
-    quotation(row, text, app.vault.getName()),
-  );
-  new Notice(
-    Array.isArray(text)
-      ? 'Copied all highlights with source'
-      : 'Copied with source',
-    1400,
-  );
+// Keep success feedback on the control that wrote to the clipboard.
+export function copyButton(parent, app, row, text, beforeCopy) {
+  const name = Array.isArray(text)
+    ? 'Copy all highlights with source'
+    : 'Copy with source';
+  const win = parent.ownerDocument.defaultView;
+  let timer;
+  const control = button(parent, 'copy', name, async () => {
+    beforeCopy?.();
+    await win.navigator.clipboard.writeText(
+      quotation(row, text, app.vault.getName()),
+    );
+    if (!control.isConnected) return;
+    win.clearTimeout(timer);
+    const glyph = control.firstElementChild;
+    setIcon(glyph, 'check');
+    control.setAttribute('aria-label', 'Copied with source');
+    timer = win.setTimeout(() => {
+      if (!control.isConnected) return;
+      setIcon(glyph, 'copy');
+      control.setAttribute('aria-label', name);
+      if (parent.classList.contains('rpr-tip')) parent.hidden = true;
+    }, 1100);
+  });
 }

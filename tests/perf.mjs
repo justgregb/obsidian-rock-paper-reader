@@ -234,15 +234,18 @@ try {
     await run('progressMode', async () => {
       const active = reader;
       const button = plugin.list().results.firstChild;
-      if (!button.querySelector('.rpr-percent'))
+      if (!button.querySelector('.rpr-time').textContent.endsWith('min left'))
         throw Error('Missing local progress');
       await plugin.configure({ remember: false });
-      if (button.querySelector('.rpr-percent') || plugin.recent)
+      if (
+        button.querySelector('.rpr-time').textContent.endsWith('min left') ||
+        plugin.recent
+      )
         throw Error('Progress not hidden');
       await plugin.configure({ remember: true });
       if (
         active !== reader ||
-        !button.querySelector('.rpr-percent') ||
+        !button.querySelector('.rpr-time').textContent.endsWith('min left') ||
         plugin.recent?.file !== next
       )
         throw Error('Progress not restored');
@@ -263,6 +266,40 @@ try {
       )
         throw Error('Incorrect order after burst');
     });
+    // Exercise both panels together. A warm Archive only needs to read its
+    // successor. Undo already has the verified pre-archive note in memory.
+    await plugin.configure({ sync: true });
+    await plugin.open('note', next);
+    const pane = plugin.article();
+    await commands.article.callback();
+    await run(
+      'panelArchive',
+      async () => {
+        reader.interact();
+        reader.page.scrollTop = 740;
+        reader.session.pending = { percent: 35, position: '', at: Date.now() };
+        await pane.panel.querySelector('.rpr-title-row button').onclick();
+      },
+      true,
+    );
+    if (reader.session.row.file === next) throw Error('Panel did not advance');
+    await run(
+      'undo',
+      async () => {
+        await document
+          .querySelector('.rpr-undo button')
+          .onclick(new Event('click'));
+      },
+      true,
+    );
+    if (reader.session.row.file !== next || reader.page.scrollTop < 730)
+      throw Error('Undo did not return to the original position');
+    await run('panelToggle', async () => {
+      for (let i = 0; i < 5; i++) {
+        await commands.open.callback();
+        await commands.article.callback();
+      }
+    });
     return metrics;
   });
   console.table(metrics);
@@ -282,6 +319,25 @@ try {
       assert.equal(metrics[name].walks, 0, name);
     }
     assert.equal(metrics.overlap.writes, 1);
+    assert.equal(metrics.panelArchive.reads, 1);
+    assert.equal(metrics.undo.reads, 0);
+    for (const name of ['panelArchive', 'undo']) {
+      assert.equal(metrics[name].writes, 1, name);
+      assert.equal(metrics[name].sessions, 1, name);
+      assert.equal(metrics[name].walks, 0, name);
+      assert.equal(metrics[name].sorts, 0, name);
+    }
+    for (const key of [
+      'reads',
+      'writes',
+      'walks',
+      'sessions',
+      'rows',
+      'visits',
+      'sorts',
+    ])
+      assert.equal(metrics.panelToggle[key], 0, key);
+    assert.equal(metrics.resume.walks, 0);
     assert.equal(metrics.resume.sessions, 0);
     assert.equal(metrics.resume.reads, 0);
     assert.equal(metrics.resume.writes, 0);

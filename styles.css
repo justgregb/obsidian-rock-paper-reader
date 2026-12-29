@@ -389,7 +389,7 @@
     display: grid;
     grid-template-columns: minmax(0, 5em) minmax(0, 1fr);
     align-items: baseline;
-    column-gap: 14px;
+    gap: 0 14px;
   }
   .rpr-list .rpr-data dd {
     margin-top: 0;

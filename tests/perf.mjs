@@ -1,0 +1,337 @@
+import { launch } from './browser.mjs';
+import assert from 'node:assert/strict';
+
+const browser = await launch();
+try {
+  const page = await browser.newPage();
+  await page.setContent('<body><div class="view-content"></div></body>');
+  await page.addStyleTag({
+    content:
+      '.markdown-preview-view {height:480px;overflow:auto} .rpr-results {height:360px;overflow:auto}',
+  });
+  await page.addScriptTag({ path: 'tests/host.js' });
+  await page.addScriptTag({
+    path: process.env.BUNDLE || 'dist/rock-paper-reader/main.js',
+  });
+  const metrics = await page.evaluate(async () => {
+    for (let i = 0; i < 500; i++)
+      addFile('Sample ' + i, '2025-03-08', i % 2 ? 'done' : 'pending');
+    const metadata = new Map(
+      files.map((f) => [
+        f,
+        {
+          frontmatter: {
+            type: 'clipping',
+            status: notes.get(f).match(/status: (.+)/)[1],
+          },
+        },
+      ]),
+    );
+    app.metadataCache.getFileCache = (f) => metadata.get(f);
+    let reads = 0,
+      walks = 0,
+      rows = 0,
+      visits = 0,
+      sorts = 0,
+      sessions = 0;
+    const cached = vault.cachedRead;
+    vault.cachedRead = async (f) => {
+      reads++;
+      return cached(f);
+    };
+    const folder = vault.getAbstractFileByPath;
+    vault.getAbstractFileByPath = (p) => {
+      walks++;
+      return folder(p);
+    };
+    const create = document.createElement.bind(document);
+    document.createElement = (...args) => {
+      const elem = create(...args);
+      if (args[0] === 'button') {
+        const original = elem.setAttribute;
+        elem.setAttribute = function (k, v) {
+          if (
+            k === 'aria-current' &&
+            !this.hasAttribute(k) &&
+            this.matches('.rpr-row')
+          )
+            rows++;
+          return original.call(this, k, v);
+        };
+      }
+      return elem;
+    };
+    const sort = Array.prototype.sort;
+    Array.prototype.sort = function (...args) {
+      if (this[0]?.file && 'savedAt' in this[0]) sorts++;
+      return sort.apply(this, args);
+    };
+    const countVisits = () => {
+      const list = plugin.list();
+      const update = list.updateRow;
+      list.updateRow = function (...args) {
+        visits++;
+        return update.apply(this, args);
+      };
+    };
+    const metrics = {};
+    const run = async (name, fn, settle = false) => {
+      reads = walks = rows = visits = sorts = sessions = 0;
+      const before = changes.length;
+      const start = performance.now();
+      await fn();
+      const elapsed = Math.round(performance.now() - start);
+      if (settle) await new Promise((r) => setTimeout(r, 300));
+      metrics[name] = {
+        reads,
+        walks,
+        rows,
+        visits,
+        sorts,
+        sessions,
+        writes: changes.length - before,
+        ms: elapsed,
+      };
+    };
+    await run('mount', async () => {
+      await start();
+      await commands.article.callback();
+      countVisits();
+      const attach = plugin.addChild;
+      plugin.addChild = function (child) {
+        if (child.session) sessions++;
+        return attach.call(this, child);
+      };
+    });
+    await run('open', () => plugin.open('note', file));
+    await run('unchanged', () =>
+      Promise.all([plugin.reload(), plugin.reload(), plugin.reload()]),
+    );
+    await run(
+      'progress',
+      async () => {
+        reader.session.pending = { percent: 35, position: '', at: Date.now() };
+        reader.page.scrollTop = 800;
+        await reader.flush();
+      },
+      true,
+    );
+    if (!plugin.rows[0].progress?.percent || plugin.recent?.file !== file)
+      throw Error('Queue progress was not updated');
+    await run(
+      'overlap',
+      async () => {
+        // Two identical snapshots arrive before the first vault operation settles.
+        reader.page.scrollTop = 1200;
+        const snapshot = () => {
+          reader.session.pending = {
+            percent: 45,
+            position: '',
+            at: Date.now(),
+          };
+          return reader.flush();
+        };
+        await Promise.all([snapshot(), snapshot()]);
+      },
+      true,
+    );
+    await run('resume', () => plugin.open('continue'), true);
+    if (reader.session.row.file !== file) throw Error('Wrong resumed note');
+    await run(
+      'external',
+      async () => {
+        notes.set(next, notes.get(next).replace('Alex Rivers', 'Alex Miles'));
+        next.stat.mtime++;
+        events.modify.forEach((cb) => cb(next));
+      },
+      true,
+    );
+    await run(
+      'archive',
+      async () => {
+        reader.session.pending = { percent: 75, position: '', at: Date.now() };
+        await reader.archive();
+      },
+      true,
+    );
+    plugin.dismissUndos();
+    if (
+      reader.session.row.file !== next ||
+      plugin.rows.length !== 251 ||
+      !document.querySelector('.rpr-author').textContent.includes('Miles')
+    )
+      throw Error('Incorrect queue');
+    const session = reader;
+    await run('reopen', () =>
+      Promise.all([plugin.open('note', next), plugin.open('note', next)]),
+    );
+    if (reader !== session) metrics.reopen.replaced = true;
+    await run('rapid', async () => {
+      await Promise.all([
+        plugin.open('note', file),
+        plugin.open('note', file),
+        plugin.open('note', file),
+      ]);
+    });
+    if (
+      reader.session.row.file !== file ||
+      document.querySelectorAll('.rpr-tools').length !== 1
+    )
+      throw Error('Duplicate or missing reading session');
+    await run('switch', async () => {
+      await plugin.open('note', next);
+      await plugin.open('note', file);
+      await plugin.open('note', next);
+    });
+    await run('prefs', async () => {
+      await plugin.configure({ remember: false });
+      await plugin.configure({ remember: true });
+    });
+    if (
+      document.querySelectorAll('.rpr-tools').length !== 1 ||
+      document.querySelectorAll('.rpr-footer').length !== 1
+    )
+      throw Error('Duplicate commands after settings change');
+    await run('local', async () => {
+      await plugin.configure({ sync: false });
+    });
+    await run(
+      'localSave',
+      async () => {
+        reader.session.pending = { percent: 35, position: '', at: Date.now() };
+        reader.page.scrollTop = 850;
+        await reader.flush();
+        await plugin.reload(false);
+      },
+      true,
+    );
+    if (!plugin.rows[0].progress?.percent || plugin.recent?.file !== next)
+      throw Error('Missing local progress');
+    await run('syncedSettings', () => plugin.onExternalSettingsChange());
+    await run('add', async () => {
+      const fresh = addFile('Zebra', '2027-01-01');
+      events.create.forEach((cb) => cb(fresh));
+      await plugin.reload(false);
+      if (plugin.rows[0].file !== fresh || plugin.recent?.file !== next)
+        throw Error('New clipping did not appear first');
+    });
+    await run('remove', async () => {
+      const first = files.pop();
+      notes.delete(first);
+      events.delete.forEach((cb) => cb(first));
+      await plugin.reload(false);
+      if (
+        plugin.rows[0].file !== next ||
+        plugin.list().results.firstChild.title !== next.basename
+      )
+        throw Error('Deleted clipping still in queue');
+    });
+    await run('remount', async () => {
+      side.detach();
+      await commands.open.callback();
+      countVisits();
+    });
+    await run('progressMode', async () => {
+      const active = reader;
+      const button = plugin.list().results.firstChild;
+      if (!button.querySelector('.rpr-percent'))
+        throw Error('Missing local progress');
+      await plugin.configure({ remember: false });
+      if (button.querySelector('.rpr-percent') || plugin.recent)
+        throw Error('Progress not hidden');
+      await plugin.configure({ remember: true });
+      if (
+        active !== reader ||
+        !button.querySelector('.rpr-percent') ||
+        plugin.recent?.file !== next
+      )
+        throw Error('Progress not restored');
+    });
+    await run('burst', async () => {
+      const clips = [
+        addFile('Last', '2025-01-03'),
+        addFile('Newest', '2027-01-01'),
+        addFile('Second', '2026-03-11'),
+      ];
+      for (const clip of clips) events.create.forEach((cb) => cb(clip));
+      await plugin.reload(false);
+      const buttons = [...plugin.list().results.children];
+      if (
+        buttons.length !== plugin.rows.length ||
+        buttons.some((b, i) => b.title !== plugin.rows[i].title) ||
+        plugin.rows[0].file !== clips[1]
+      )
+        throw Error('Incorrect order after burst');
+    });
+    return metrics;
+  });
+  console.table(metrics);
+  if (!process.env.BUNDLE) {
+    assert.equal(metrics.mount.rows, 252);
+    assert.equal(metrics.mount.reads, 252);
+    assert.equal(metrics.mount.walks, 1);
+    for (const name of [
+      'progress',
+      'overlap',
+      'external',
+      'localSave',
+      'add',
+    ]) {
+      assert.equal(metrics[name].visits, 1, name);
+      assert.equal(metrics[name].sorts, 0, name);
+      assert.equal(metrics[name].walks, 0, name);
+    }
+    assert.equal(metrics.overlap.writes, 1);
+    assert.equal(metrics.resume.sessions, 0);
+    assert.equal(metrics.resume.reads, 0);
+    assert.equal(metrics.resume.writes, 0);
+    assert.equal(metrics.localSave.writes, 0);
+    assert.equal(metrics.remove.reads, 0);
+    assert.equal(metrics.remove.walks, 0);
+    assert.equal(metrics.remove.visits, 0);
+    assert.equal(metrics.burst.reads, 3);
+    assert.equal(metrics.burst.visits, 3);
+    assert.equal(metrics.burst.walks, 0);
+    assert.equal(metrics.burst.sorts, 0);
+    assert.equal(metrics.remount.walks, 0);
+    assert.equal(metrics.remount.sorts, 0);
+    assert.equal(metrics.remount.reads, 0);
+    assert.equal(metrics.progressMode.visits, 2);
+    assert.equal(metrics.progressMode.sessions, 0);
+    assert.equal(metrics.progressMode.sorts, 0);
+    assert.equal(metrics.progressMode.writes, 0);
+    assert.equal(metrics.add.reads, 1);
+    assert.equal(metrics.add.rows, 1);
+    assert.equal(metrics.archive.sorts, 0);
+    assert.equal(metrics.archive.visits, 0);
+    for (const name of ['prefs', 'local', 'syncedSettings']) {
+      assert.equal(metrics[name].sessions, 0, name);
+      assert.equal(metrics[name].visits, 0, name);
+      assert.equal(metrics[name].sorts, 0, name);
+      assert.equal(metrics[name].writes, 0, name);
+    }
+    assert.equal(metrics.open.reads, 1);
+    assert.equal(metrics.unchanged.rows, 0);
+    assert.equal(metrics.unchanged.walks, 1);
+    assert.equal(metrics.progress.writes, 1);
+    assert.equal(metrics.progress.reads, 0);
+    assert.equal(metrics.progress.walks, 0);
+    assert.equal(metrics.progress.rows, 0);
+    assert.equal(metrics.external.reads, 1);
+    assert.equal(metrics.external.walks, 0);
+    assert.equal(metrics.archive.writes, 1);
+    assert.equal(metrics.archive.rows, 0);
+    assert.equal(metrics.archive.reads, 1);
+    assert.equal(metrics.archive.walks, 0);
+    assert.ok(!metrics.reopen.replaced);
+    assert.equal(metrics.reopen.reads, 0);
+    assert.equal(metrics.rapid.reads, 1);
+    assert.equal(metrics.switch.reads, 3);
+    assert.equal(metrics.switch.writes, 0);
+    assert.equal(metrics.prefs.reads, 0);
+    assert.equal(metrics.prefs.walks, 0);
+    assert.equal(metrics.prefs.rows, 0);
+  }
+} finally {
+  await browser.close();
+}

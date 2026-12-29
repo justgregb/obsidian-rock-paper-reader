@@ -1,0 +1,9 @@
+{
+  "id": "rock-paper-reader",
+  "name": "Rock Paper Reader",
+  "version": "0.7.0",
+  "minAppVersion": "1.8.7",
+  "description": "Read saved articles in Reading view, resume across devices, and keep highlights in your Markdown notes.",
+  "author": "Greg B.",
+  "isDesktopOnly": false
+}

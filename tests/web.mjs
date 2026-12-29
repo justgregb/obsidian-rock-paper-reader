@@ -1,0 +1,819 @@
+import { setup } from './fixture.mjs';
+import { patch, progressPatch } from '../src/notes.js';
+import { capture } from '../src/position.js';
+import { launch } from './browser.mjs';
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 1180, height: 760 } });
+page.setDefaultTimeout(4000);
+page.on('pageerror', (err) => console.error(err.message));
+page.on('console', (msg) => {
+  if (msg.type() === 'error') console.log(msg.text());
+});
+mkdirSync('.build', { recursive: true });
+try {
+  await setup(page);
+  const count = () => page.locator('.rpr-row').count();
+  const writes = () => page.evaluate(() => changes.length);
+  // Legacy synced data loads into two single-select settings. Switching the
+  // destination must not edit clippings or leak archived notes into Queue.
+  await page.evaluate(() => {
+    document.body.append(app.tab.containerEl);
+    app.tab.display();
+  });
+  const queueChoice = page.getByLabel('Show in Queue', { exact: true });
+  const archiveChoice = page.getByLabel('When I archive', { exact: true });
+  const progressChoice = page.getByLabel('Remember my place', { exact: true });
+  await queueChoice.waitFor();
+  assert.equal(await page.locator('section select:visible').count(), 3);
+  assert.equal(
+    await page.locator('section details, section summary').count(),
+    0,
+  );
+  assert.equal(await progressChoice.inputValue(), 'sync');
+  assert.equal(
+    await archiveChoice.locator('option:checked').textContent(),
+    'Mark as Done',
+  );
+  assert.match(
+    await page.locator('[data-name="Show in Queue"]').getAttribute('title'),
+    /2 articles/,
+  );
+  const settings = page.locator('section');
+  assert.equal(await page.locator('section input[type=checkbox]').count(), 0);
+  assert.equal(await settings.locator('input:visible').count(), 2);
+  assert.equal(
+    await settings.locator('[data-name="Clippings folder"] input').inputValue(),
+    'Clippings',
+  );
+  assert.equal(
+    await settings.locator('[data-name="Status property"] input').inputValue(),
+    'status',
+  );
+  for (const [mode, remember, sync] of [
+    ['local', true, false],
+    ['off', false, false],
+    ['sync', true, true],
+  ]) {
+    await progressChoice.selectOption(mode);
+    await page.waitForFunction(
+      ([r, s]) => plugin.cfg.remember === r && plugin.cfg.sync === s,
+      [remember, sync],
+    );
+    assert.deepEqual(
+      await page.evaluate(() => [config.remember, config.sync]),
+      [remember, sync],
+    );
+    assert.equal(await progressChoice.inputValue(), mode);
+    assert.equal(await settings.locator('input:visible').count(), 2);
+  }
+  assert.equal(await page.locator('section [data-name*="Inbox"]').count(), 0);
+  assert.equal(await queueChoice.inputValue(), 'pending');
+  assert.equal(await archiveChoice.inputValue(), 'done');
+  assert.equal(await archiveChoice.locator('option[value=pending]').count(), 0);
+  await archiveChoice.selectOption('');
+  await page.waitForFunction(() => plugin.cfg.archive === '');
+  await queueChoice.selectOption('done');
+  await page.waitForFunction(
+    () => plugin.rows.length === 1 && plugin.rows[0].file === other,
+  );
+  assert.equal(await archiveChoice.locator('option[value=done]').count(), 0);
+  await queueChoice.selectOption('pending');
+  await page.waitForFunction(() => plugin.rows.length === 2);
+  await archiveChoice.selectOption('done');
+  await page.waitForFunction(() => plugin.cfg.archive === 'done');
+  assert.deepEqual(await page.evaluate(() => config.inbox), ['pending']);
+  assert.equal(await writes(), 0);
+  await page.evaluate(() => app.tab.containerEl.remove());
+  assert.equal(await count(), 2);
+  assert.equal(await page.evaluate(() => !!reader), false);
+  assert.ok(
+    await page.evaluate(async () => {
+      const initial = side.view;
+      await plugin.open();
+      return side.view === initial && side.getRoot() === right;
+    }),
+  );
+  const showPane = (name) =>
+    page.evaluate(
+      (n) => commands[n === 'Article' ? 'article' : 'open'].callback(),
+      name,
+    );
+  assert.equal(
+    await page.evaluate(() => side.view.getDisplayText()),
+    'Rock Paper Reader — Queue',
+  );
+  assert.equal(
+    await page.locator('.rpr-toolbar strong').textContent(),
+    'Queue',
+  );
+  const checkAlignment = async (selectors) => {
+    const positions = await page.evaluate(
+      (selectors) =>
+        selectors.map(
+          (s) => document.querySelector(s).getBoundingClientRect().left,
+        ),
+      selectors,
+    );
+    assert.ok(
+      Math.max(...positions) - Math.min(...positions) < 1,
+      JSON.stringify({ selectors, positions }),
+    );
+  };
+  await checkAlignment([
+    '.rpr-toolbar strong',
+    '.rpr-row strong',
+    '.rpr-author',
+  ]);
+  await showPane('Article');
+  assert.equal(
+    await page.locator('.rpr-list:visible .rpr-toolbar').textContent(),
+    'Article',
+  );
+  assert.match(
+    await page.locator('.rpr-article').textContent(),
+    /Open a clipping/,
+  );
+  assert.equal(
+    await page.evaluate(() => details.view.getDisplayText()),
+    'Rock Paper Reader — Article',
+  );
+  assert.ok(
+    await page.evaluate(async () => {
+      const article = details.view;
+      side.detach();
+      if (plugin.list() || plugin.article() !== article) return false;
+      await commands.open.callback();
+      const queue = side.view;
+      details.detach();
+      return !plugin.article() && !!queue && plugin.list() === queue;
+    }),
+  );
+  await showPane('Queue');
+  await page.screenshot({ path: '.build/queue.png' });
+  await page.locator('.rpr-row').first().click();
+  await page.waitForSelector('.rpr-reading');
+  assert.equal(await page.locator('.rpr-list:visible').count(), 1);
+  assert.equal(await page.locator('.rpr-main .rpr-list,aside').count(), 0);
+  assert.ok(
+    await page.evaluate(
+      () =>
+        leaf.type === 'markdown' &&
+        leaf.view.file === file &&
+        leaf.view.getMode() === 'preview' &&
+        !views.has('rock-paper-reader'),
+    ),
+  );
+  assert.ok(await page.locator('.metadata-container').isHidden());
+  await page.evaluate(async () => {
+    leaf.view.mode = 'source';
+    await plugin.syncView();
+  });
+  assert.equal(
+    await page.locator('.rpr-tools,.rpr-reading,.rpr-footer').count(),
+    0,
+  );
+  await page.keyboard.press('e');
+  assert.equal(await writes(), 0);
+  await page.evaluate(async () => {
+    leaf.view.mode = 'preview';
+    await plugin.syncView();
+  });
+  await page.waitForSelector('.rpr-reading');
+  await page.evaluate(() => reader.page.querySelector('.mod-footer').remove());
+  assert.equal(await page.locator('.rpr-footer').count(), 0);
+  await page.evaluate(() =>
+    reader.page
+      .querySelector('.markdown-preview-sizer')
+      .insertAdjacentHTML('beforeend', '<div class="mod-footer"></div>'),
+  );
+  await page.waitForSelector('.mod-footer .rpr-footer');
+  await page.keyboard.press('j');
+  await page.waitForFunction(() => reader?.session?.row.file === next);
+  await page.keyboard.press('k');
+  await page.waitForFunction(() => reader?.session?.row.file === file);
+  // Another tab is active in the expanded right dock.
+  await page.evaluate(() => (side.containerEl.hidden = true));
+  await page.keyboard.press('f');
+  assert.equal(await page.locator('.rpr-list:visible').count(), 0);
+  await showPane('Queue');
+  await page.waitForSelector('.rpr-list:visible');
+  assert.ok(await page.evaluate(() => !right.collapsed));
+  assert.equal(await writes(), 0);
+  await page.screenshot({ path: '.build/desktop.png' });
+  const top = () =>
+    page
+      .locator('.inline-title')
+      .evaluate((el) => el.getBoundingClientRect().top);
+  const titleTop = await top();
+  await page.keyboard.down('Shift');
+  await page.waitForSelector('.rpr-hints kbd');
+  assert.equal(await top(), titleTop);
+  assert.ok(
+    !(await page.locator('.rpr-hints kbd').allTextContents()).includes('A'),
+  );
+  await page.keyboard.up('Shift');
+  await page.keyboard.press('f');
+  assert.equal(await page.locator('.rpr-list:visible').count(), 1);
+  await page.evaluate(() => right.collapse());
+  await page.click('.inline-title');
+  await page.keyboard.press('/');
+  assert.equal(await page.locator('.rpr-search,input[type=search]').count(), 0);
+  assert.ok(await page.evaluate(() => right.collapsed));
+  assert.equal(await count(), 2);
+  await showPane('Article');
+  await page.waitForSelector('.rpr-original');
+  assert.equal(
+    await page.locator('.rpr-original').getAttribute('href'),
+    'https://example.org/books',
+  );
+  assert.equal(await page.locator('.rpr-byline').textContent(), 'Alex Rivers');
+  assert.equal(
+    await page.locator('.rpr-none,.rpr-highlights,.rpr-passage').count(),
+    0,
+  );
+  await showPane('Queue');
+  await page.click('.inline-title');
+  assert.equal(await count(), 2);
+  assert.equal(await writes(), 0);
+  await page.locator('.rpr-reading').evaluate((el) => {
+    el.dispatchEvent(new Event('wheel'));
+    el.scrollTop = 950;
+  });
+  await page.waitForFunction(() => reader?.session.pending);
+  await page.evaluate(() => reader.flush());
+  assert.equal(await writes(), 1);
+  const saved = await page.evaluate(() => reader.session.note.meta);
+  assert.ok(saved['reading-progress'] > 0 && saved['reading-progress'] < 100);
+  assert.ok(saved['reading-position']);
+  assert.deepEqual(Object.keys(saved).slice(-3), [
+    'reading-progress',
+    'reading-position',
+    'last-read',
+  ]);
+  await page.setViewportSize({ width: 390, height: 808 });
+  await page.evaluate(() => document.body.classList.add('is-mobile'));
+  await page.evaluate(() => right.collapse());
+  await page.evaluate(() => plugin.open('continue'));
+  await page.waitForSelector('.inline-title');
+  await page.waitForFunction(() => reader.page.scrollTop > 0);
+  const resumed = await page.evaluate(() => {
+    const y = reader.page.getBoundingClientRect().top;
+    return (
+      +[...reader.body.querySelectorAll('[data-lines]')].find(
+        (el) => el.getBoundingClientRect().bottom > y,
+      ).dataset.lines - reader.session.map.header
+    );
+  });
+  assert.equal(resumed, +saved['reading-position'].split(':')[0]);
+  await page.screenshot({ path: '.build/phone.png' });
+  await showPane('Queue');
+  await page.waitForSelector('.rpr-list:visible');
+  assert.match(
+    await page.locator('.rpr-time').first().textContent(),
+    /min left$/,
+  );
+  assert.equal(await page.locator('.rpr-section').count(), 0);
+  // A new same-day save appears above the unfinished note without stealing focus.
+  await page.evaluate(() => {
+    window.fresh = addFile('Zebra', '2026-12-11');
+    fresh.stat.ctime = new Date(2026, 11, 11, 19, 45).getTime();
+    events.create.forEach((cb) => cb(fresh));
+  });
+  await page.waitForFunction(
+    () => document.querySelector('.rpr-row')?.title === 'Zebra',
+  );
+  assert.ok(
+    await page.evaluate(
+      () => plugin.recent?.file === file && reader.session.row.file === file,
+    ),
+  );
+  assert.equal(
+    await page.locator('.rpr-row').nth(1).getAttribute('aria-current'),
+    'true',
+  );
+  await page.evaluate(() => {
+    files.splice(files.indexOf(fresh), 1);
+    notes.delete(fresh);
+    events.delete.forEach((cb) => cb(fresh));
+  });
+  await page.waitForFunction(() => plugin.rows.length === 2);
+  await page.screenshot({ path: '.build/phone-list.png' });
+  assert.equal(await count(), 2);
+  await page.locator('.rpr-row').first().click();
+  await page.waitForSelector('.rpr-list:visible', { state: 'hidden' });
+  assert.equal(await writes(), 1);
+  await page.locator('.rpr-reading').evaluate((el) => {
+    el.dispatchEvent(new Event('wheel'));
+    el.scrollTop = 0;
+  });
+  await page.waitForFunction(() => reader?.session.pending);
+  await page.evaluate(() => {
+    const t = reader.body.querySelector('p').firstChild;
+    getSelection().setBaseAndExtent(t, 0, t, 7);
+  });
+  const checkIcon = async (target, name) => {
+    await target.waitFor();
+    assert.equal(await target.textContent(), '');
+    assert.equal(await target.getAttribute('aria-label'), name);
+    assert.deepEqual(await target.evaluate((b) => b.testTooltip), {
+      label: name,
+      delay: 650,
+      placement: 'top',
+      gap: 7,
+    });
+  };
+  await checkIcon(page.locator('.rpr-tip button'), 'Highlight');
+  await page.click('[aria-label="Highlight"]');
+  await page.waitForSelector('.rpr-reading mark');
+  assert.equal(
+    await page.locator('.rpr-reading mark').textContent(),
+    'Walking',
+  );
+  await page.click('.rpr-reading mark');
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (t) => (window.copied = t) },
+    }),
+  );
+  const checkActions = async (selector) => {
+    const actions = page.locator(selector).first();
+    await checkIcon(
+      actions.locator('button').first(),
+      selector === '.rpr-tip' ? 'Remove highlight' : 'Show in article',
+    );
+    await checkIcon(actions.locator('button').last(), 'Copy with source');
+    const boxes = await actions.locator('button').evaluateAll((bs) =>
+      bs.map((b) => {
+        const rect = b.getBoundingClientRect();
+        const svg = b.querySelector('svg').getBoundingClientRect();
+        return {
+          y: rect.y,
+          height: rect.height,
+          icon: svg.width,
+          dy: svg.y + svg.height / 2 - rect.y - rect.height / 2,
+          title: b.title,
+        };
+      }),
+    );
+    assert.equal(boxes.length, 2);
+    for (const box of boxes) {
+      assert.ok(Math.abs(box.dy) < 1);
+      assert.equal(box.icon, 16);
+      assert.equal(box.title, '');
+      assert.equal(box.y, boxes[0].y);
+      assert.equal(box.height, boxes[0].height);
+    }
+  };
+  await checkActions('.rpr-tip');
+  await page.click('[aria-label="Copy with source"]');
+  assert.ok(
+    (await page.evaluate(() => window.copied)).includes('example.org/books'),
+  );
+  await page.click('.rpr-reading mark');
+  await page.click('[aria-label="Remove highlight"]');
+  await page.waitForSelector('.rpr-reading mark', { state: 'detached' });
+  await page.evaluate(() => {
+    const p = reader.body.querySelectorAll('p')[1];
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    window.testRanges = { p, range };
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await page.click('[aria-label="Highlight"]');
+  await page.waitForFunction(() =>
+    notes
+      .get(file)
+      .includes('**==same==** [==path==](https://example.org/path)'),
+  );
+  assert.ok(
+    await page.evaluate(() =>
+      notes.get(file).includes('==and the same path.=='),
+    ),
+  );
+  await showPane('Article');
+  const sidebarQuote = page.locator('.rpr-quote').first();
+  const actionVisibility = () =>
+    page
+      .locator('.rpr-actions')
+      .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).opacity));
+  await page.mouse.move(5, 5);
+  assert.deepEqual(await actionVisibility(), ['1']);
+  assert.ok(
+    await page
+      .locator('.rpr-actions button')
+      .first()
+      .evaluate((b) => b.offsetHeight >= 40),
+  );
+  await sidebarQuote.waitFor();
+  assert.equal(
+    await sidebarQuote.textContent(),
+    'The same path and the same path.',
+  );
+  await page
+    .locator('.rpr-actions [aria-label="Copy with source"]')
+    .first()
+    .click();
+  assert.ok(
+    await page.evaluate(
+      () =>
+        copied.includes('The same path and the same path.') &&
+        copied.includes('Alex Rivers'),
+    ),
+  );
+  await page
+    .locator('.rpr-list:visible')
+    .screenshot({ path: '.build/phone-details.png' });
+  await sidebarQuote.hover();
+  await page
+    .locator('.rpr-actions [aria-label="Show in article"]')
+    .first()
+    .click();
+  await page.waitForSelector('.rpr-list:visible', { state: 'hidden' });
+  await page.evaluate(() => reader.flush());
+
+  // Archive with a pending scroll. Undo must restore the exact revision that
+  // a standalone progress save would have produced without that extra write.
+  await page.evaluate(async () => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    reader.interact();
+    reader.page.scrollTop = reader.page.scrollHeight;
+  });
+  await page.waitForFunction(() => reader.session.pending?.percent === 100);
+  const beforeFinish = await writes();
+  const snapshot = await page.evaluate(() => ({
+    raw: notes.get(file),
+    at: reader.session.pending.at,
+    map: reader.session.map,
+    scroll: reader.preview.getScroll(),
+    height: reader.page.clientHeight,
+    y: reader.page.scrollTop,
+    total: reader.page.scrollHeight,
+  }));
+  const expected = patch(
+    snapshot.raw,
+    progressPatch({
+      ...capture(
+        {
+          scrollHeight: snapshot.total,
+          clientHeight: snapshot.height,
+          scrollTop: snapshot.y,
+        },
+        { getScroll: () => snapshot.scroll },
+        snapshot.map,
+      ),
+      at: snapshot.at,
+    }),
+  );
+  await page.click('.rpr-footer button');
+  await page.waitForFunction(
+    () => reader?.session?.row.title === 'The notebook',
+  );
+  assert.equal(await count(), 1);
+  assert.ok(
+    await page.evaluate(
+      () =>
+        notes.get(file).includes('status: "done"') &&
+        !/^(?:reading-position|reading-progress|last-read):/m.test(
+          notes.get(file),
+        ),
+    ),
+  );
+  await page.waitForSelector('.rpr-undo button');
+  assert.equal(
+    await page
+      .locator('.rpr-undo')
+      .evaluate((n) => n.parentElement.dataset.duration),
+    '8000',
+  );
+  await page.click('.rpr-undo button');
+  await page.waitForFunction(() => plugin.rows.length === 2);
+  assert.equal(await writes(), beforeFinish + 2);
+  assert.equal(await page.evaluate(() => notes.get(file)), expected);
+  assert.equal(
+    await page.evaluate(() => reader.session.row.file === next),
+    true,
+  );
+  await page.evaluate(() => plugin.open('note', file));
+  await page.keyboard.press('e');
+  await page.waitForFunction(() => reader?.session.row.file === next);
+  await page.evaluate(() => plugin.dismissUndos());
+  // A single unfinished item should never show a section header.
+  await page.evaluate(async () => {
+    notes.set(
+      next,
+      notes
+        .get(next)
+        .replace(
+          'type: clipping',
+          'type: clipping\nreading-progress: 50\nlast-read: 2026-01-10T00:00:00.000Z',
+        ),
+    );
+    next.stat.mtime++;
+    await plugin.reload();
+    await plugin.open('note', next);
+  });
+  assert.equal(await page.locator('.rpr-section').count(), 0);
+  assert.match(await page.locator('.rpr-time').textContent(), /min left$/);
+  const lastOriginal = await page.evaluate(() => notes.get(next));
+  await page.keyboard.press('e');
+  await page.waitForSelector('.rpr-undo button');
+  assert.ok(await page.evaluate(() => right.collapsed));
+  assert.doesNotMatch(
+    await page.evaluate(() => notes.get(next)),
+    /^(?:reading-position|reading-progress|last-read):/m,
+  );
+  await page.click('.rpr-undo button');
+  await page.waitForFunction(
+    () => reader?.archiveButton && plugin.rows.length === 1,
+  );
+  assert.equal(await page.evaluate(() => notes.get(next)), lastOriginal);
+  await page.click('.inline-title');
+  await page.keyboard.press('e');
+  await page.waitForSelector('.rpr-undo button');
+  const edits = await writes();
+  await page.evaluate(() =>
+    notes.set(next, notes.get(next) + '\nEdit from another device'),
+  );
+  await page.click('.rpr-undo button');
+  await page.waitForFunction(() =>
+    notices.some((n) => n.includes('clipping changed')),
+  );
+  assert.equal(await writes(), edits);
+  assert.ok(
+    await page.evaluate(() =>
+      notes.get(next).endsWith('Edit from another device'),
+    ),
+  );
+  await page.evaluate(() => (notices.length = 0));
+  await showPane('Queue');
+  await page.waitForSelector('.rpr-results .rpr-empty');
+  assert.equal(
+    await page.locator('.rpr-results .rpr-empty').textContent(),
+    'All caught up',
+  );
+  await page.evaluate(() => plugin.open('note', other));
+  assert.equal(
+    await page.locator('.inline-title').textContent(),
+    'Quiet places',
+  );
+  assert.equal(await page.locator('.rpr-footer').count(), 0);
+  await page.setViewportSize({ width: 1180, height: 760 });
+  await page.evaluate(() => document.body.classList.remove('is-mobile'));
+  await page.evaluate(async () => {
+    const sample = notes
+      .get(other)
+      .replace(
+        'author: Alex Rivers',
+        'author: ["[[Alex Rivers]]", "[[Sam|Sam Carter]]"]\ntags: [places, travel]',
+      )
+      .replace('Along the shore 40', '==Along the shore 40==')
+      .replace('Along the shore 34', '==Along the shore 34')
+      .replace(
+        'Along the shore 35',
+        'At the edge of the water, I can see the outline of a small boat bobbing up and down in the distance.==\n\nAlong the shore 35',
+      );
+    notes.set(
+      other,
+      sample.replace('fade.\n\nAt the edge', 'fade. At the edge'),
+    );
+    other.stat.mtime++;
+    await plugin.open('note', other);
+    await commands.open.callback();
+  });
+  await showPane('Article');
+  await sidebarQuote.waitFor();
+  assert.equal(await page.locator('.rpr-name').textContent(), 'Quiet places');
+  assert.equal(
+    await page.locator('.rpr-byline').textContent(),
+    'Alex Rivers, Sam Carter',
+  );
+  assert.match(await page.locator('.rpr-tags').textContent(), /#places/);
+  assert.ok(
+    await page.locator('.rpr-list:has(.rpr-article) .rpr-toolbar').isHidden(),
+  );
+  assert.deepEqual(await page.locator('.rpr-data dt').allTextContents(), [
+    'Published',
+    'Saved',
+    'Read time',
+  ]);
+  assert.match(await sidebarQuote.textContent(), /in the distance\.$/);
+  const copyAll = page.locator('.rpr-highlights button');
+  await checkIcon(copyAll, 'Copy all highlights with source');
+  await copyAll.click();
+  const allQuotes = await page.evaluate(() => copied);
+  assert.ok(allQuotes.startsWith('> Along the shore 34'));
+  assert.ok(allQuotes.includes('\n\n> Along the shore 40'));
+  assert.equal(allQuotes.split('example.org/books').length, 2);
+  assert.equal(allQuotes.split('Alex Rivers').length, 2);
+  // A mouse reveals just its own passage. The second quote must stay put.
+  const secondQuote = page.locator('.rpr-quote').nth(1);
+  await page.mouse.move(5, 5);
+  assert.ok(
+    await page.evaluate(
+      () => matchMedia('(hover: hover) and (pointer: fine)').matches,
+    ),
+  );
+  assert.deepEqual(await actionVisibility(), ['0', '0']);
+  const beforeHover = await secondQuote.boundingBox();
+  await sidebarQuote.hover();
+  assert.deepEqual(await actionVisibility(), ['1', '0']);
+  await page.locator('.rpr-actions button').first().hover();
+  assert.deepEqual(await actionVisibility(), ['1', '0']);
+  assert.deepEqual(await secondQuote.boundingBox(), beforeHover);
+  await secondQuote.hover();
+  assert.deepEqual(await actionVisibility(), ['0', '1']);
+  await page.mouse.move(5, 5);
+  assert.deepEqual(await actionVisibility(), ['0', '0']);
+  await copyAll.focus();
+  // macOS WebKit may require Option-Tab to include buttons.
+  await page.keyboard.press('Tab');
+  if (
+    !(await page
+      .locator('.rpr-actions button')
+      .first()
+      .evaluate((b) => b === document.activeElement))
+  ) {
+    await copyAll.focus();
+    await page.keyboard.press('Alt+Tab');
+  }
+  assert.equal(
+    await page.evaluate(() =>
+      document.activeElement?.getAttribute('aria-label'),
+    ),
+    'Show in article',
+  );
+  assert.deepEqual(await actionVisibility(), ['1', '0']);
+  await copyAll.focus();
+  assert.deepEqual(await actionVisibility(), ['0', '0']);
+  for (const width of [210, 280, 310, 400]) {
+    await page
+      .locator('.rpr-list:visible')
+      .evaluate((node, w) => (node.style.flexBasis = w + 'px'), width);
+    await sidebarQuote.hover();
+    await checkActions('.rpr-actions');
+    const positions = await page
+      .locator('.rpr-data dt')
+      .evaluateAll((nodes) =>
+        nodes.map((el) => el.getBoundingClientRect().top),
+      );
+    if (width >= 310) assert.equal(new Set(positions).size, 1);
+    if (width === 210) assert.equal(new Set(positions).size, 3);
+    if (width === 210)
+      await page
+        .locator('.rpr-list:visible')
+        .screenshot({ path: '.build/narrow.png' });
+    await checkAlignment([
+      '.rpr-byline',
+      '.rpr-name',
+      '.rpr-data dt',
+      '.rpr-quote',
+      '.rpr-actions .rpr-icon',
+    ]);
+    assert.ok(
+      await page
+        .locator('.rpr-article')
+        .evaluate((node) => node.scrollWidth <= node.clientWidth),
+    );
+  }
+  await page
+    .locator('.rpr-list:visible')
+    .evaluate((node) => node.style.removeProperty('flex-basis'));
+  await page
+    .locator('.rpr-list:visible')
+    .screenshot({ path: '.build/article.png' });
+  await page.evaluate(async () => {
+    const target = document.querySelector('.rpr-quote');
+    getSelection().selectAllChildren(target);
+    other.stat.mtime++;
+    await plugin.reload();
+  });
+  assert.equal(
+    await page.evaluate(() => getSelection().toString()),
+    await sidebarQuote.textContent(),
+  );
+  await sidebarQuote.hover();
+  await page
+    .locator('.rpr-actions [aria-label="Show in article"]')
+    .first()
+    .click();
+  await page.waitForFunction(() => reader.page.scrollTop > 1000);
+  const currentPassage = page.locator(
+    '.rpr-passage[aria-current="location"] .rpr-quote',
+  );
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.rpr-passage[aria-current]')
+      ?.textContent.includes('shore 34'),
+  );
+  assert.equal(await currentPassage.count(), 1);
+  await page
+    .locator('.rpr-reading mark')
+    .last()
+    .evaluate((n) => n.scrollIntoView({ block: 'center' }));
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.rpr-passage[aria-current]')
+      ?.textContent.includes('shore 40'),
+  );
+
+  assert.ok(
+    await page
+      .locator('.rpr-reading mark')
+      .first()
+      .evaluate((n) => n.getBoundingClientRect().top < innerHeight),
+  );
+  await page.evaluate(async () => {
+    reader.page.scrollTop = 0;
+  });
+  await page.waitForFunction(
+    () => !document.querySelector('.rpr-passage[aria-current]'),
+  );
+  await page.evaluate(async () => {
+    await plugin.open('note', file);
+    await commands.open.callback();
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.rpr-name')?.textContent ===
+      'A walk before sunset',
+  );
+  await page.evaluate(async () => {
+    await plugin.open('note', other);
+    right.collapse();
+  });
+  await page.waitForFunction(
+    () => document.querySelector('.rpr-name')?.textContent === 'Quiet places',
+  );
+  const before = await writes();
+  await page.evaluate(async () => {
+    notes.set(other, notes.get(other) + '\nExternal edit');
+    const t = reader.body.querySelector('p').firstChild;
+    getSelection().setBaseAndExtent(t, 0, t, 7);
+  });
+  await page.click('[aria-label="Highlight"]');
+  await page.waitForFunction(() =>
+    notices.some((n) => n.includes('clipping changed')),
+  );
+  assert.equal(await writes(), before);
+  await page.evaluate(async () => {
+    side.detach();
+    await plugin.open('note', file);
+    await commands.article.callback();
+    right.collapse();
+    await commands.article.callback();
+  });
+  await page.waitForSelector('.rpr-article');
+  assert.equal(
+    await page.locator('.rpr-name').textContent(),
+    'A walk before sunset',
+  );
+  assert.equal(await page.locator('.rpr-results').count(), 0);
+  assert.equal(await writes(), before);
+  // Local-only progress is also restored by Undo, without reviving closed panes.
+  await page.evaluate(async () => {
+    notes.set(
+      file,
+      notes.get(file).replace('status: "done"', 'status: pending'),
+    );
+    file.stat.mtime++;
+    config.sync = false;
+    plugin.cfg.sync = false;
+    plugin.local.positions = {
+      [file.path]: { percent: 41, position: '', at: 10 },
+    };
+    await plugin.open('note', file);
+    await reader.archive();
+  });
+  assert.ok(await page.evaluate(() => !plugin.local.positions[file.path]));
+  await page.click('.rpr-undo button');
+  await page.waitForFunction(
+    () => plugin.local.positions[file.path]?.percent === 41,
+  );
+  assert.equal(await page.locator('.rpr-results').count(), 0);
+  await showPane('Queue');
+  await page
+    .locator('.rpr-row')
+    .first()
+    .click({ modifiers: ['Meta'] });
+  await page.waitForFunction(() => window.lastRequestedPane === 'tab');
+  assert.deepEqual(await page.evaluate(() => errors), []);
+  console.log(
+    'WebKit fixture passed independent Queue and Article views, keyboard, native mode switching, resume across widths, highlighting, copy, removal, archive, conflict and archived reading.',
+  );
+} catch (e) {
+  console.log(
+    await page.evaluate(() => ({
+      notices: window.notices,
+      errors: window.errors,
+      text: document.body.innerText.slice(0, 130),
+    })),
+  );
+  throw e;
+} finally {
+  await browser.close();
+}

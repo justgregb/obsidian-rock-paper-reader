@@ -7,6 +7,11 @@ const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const manifest = json('manifest.json');
 const { id, version, minAppVersion } = manifest;
 assert.equal(id, 'rock-paper-reader');
+assert.doesNotMatch(
+  manifest.description,
+  /\bobsidian\b/i,
+  'The directory rejects the app name in plugin descriptions.',
+);
 assert.match(version, /^\d+\.\d+\.\d+$/);
 assert.equal(json('package.json').version, version);
 const lock = json('package-lock.json');

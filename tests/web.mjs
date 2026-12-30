@@ -32,6 +32,26 @@ try {
     });
   });
   await setup(page);
+  // Match Hider even when its stylesheet loads after ours.
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const css = document.head.appendChild(document.createElement('style'));
+      css.textContent = '.hider-tooltips .tooltip { display: none; }';
+      const host = document.body.appendChild(document.createElement('div'));
+      host.className = 'hider-tooltips';
+      const probe = (cls) => {
+        const tip = host.appendChild(document.createElement('div'));
+        tip.className = cls;
+        tip.textContent = 'Edit footnote';
+        return tip.offsetHeight > 0;
+      };
+      const result = [probe('tooltip rpr-tooltip'), probe('tooltip')];
+      host.remove();
+      css.remove();
+      return result;
+    }),
+    [true, false],
+  );
   const count = () => page.locator('.rpr-row').count();
   const writes = () => page.evaluate(() => changes.length);
   // Legacy synced data loads into two single-select settings. Switching the
@@ -44,6 +64,22 @@ try {
   const archiveChoice = page.getByLabel('When I archive', { exact: true });
   const progressChoice = page.getByLabel('Remember my place', { exact: true });
   await queueChoice.waitFor();
+  const checkHints = async (selector) => {
+    const hints = await page
+      .locator(selector)
+      .evaluateAll((controls) =>
+        controls.map(
+          (el) =>
+            !!el.ariaLabel &&
+            !el.title &&
+            el.dataset.tooltipClasses === 'rpr-tooltip' &&
+            el.dataset.tooltipDelay === '650' &&
+            el.dataset.tooltipPosition === 'top',
+        ),
+      );
+    assert.ok(hints.length && hints.every(Boolean), selector);
+  };
+  await checkHints('section select, section input, section a');
   assert.equal(await page.locator('section select:visible').count(), 3);
   assert.equal(
     await page.locator('section details, section summary').count(),
@@ -300,7 +336,17 @@ try {
   assert.equal(await writes(), 0);
   await page.evaluate(async () => {
     leaf.view.mode = 'preview';
+    app.workspace.activeLeaf = side;
     await plugin.syncView();
+    if (!reader?.valid() || app.workspace.activeLeaf !== side)
+      throw Error(
+        'A focused Queue must allow a visible clipping to attach without stealing focus',
+      );
+    const attached = reader;
+    app.workspace.activeLeaf = leaf;
+    await plugin.syncView();
+    if (reader !== attached)
+      throw Error('Refocusing the clipping recreated its reader');
   });
   await page.waitForSelector('.rpr-reading');
   await page.evaluate(() => reader.page.querySelector('.mod-footer').remove());
@@ -354,11 +400,17 @@ try {
   assert.equal(await count(), 2);
   assert.equal(await writes(), 0);
   await page.locator('.rpr-reading').evaluate((el) => {
-    el.dispatchEvent(new Event('wheel'));
+    app.workspace.activeLeaf = side;
+    el.dispatchEvent(new Event('wheel', { bubbles: true }));
     el.scrollTop = 950;
   });
   await page.waitForFunction(() => reader?.session.pending);
-  const peak = await page.evaluate(() => reader.session.pending.line);
+  const peak = await page.evaluate(() => {
+    if (app.workspace.activeLeaf !== side)
+      throw Error('Scroll stole sidebar focus');
+    app.workspace.activeLeaf = leaf;
+    return reader.session.pending.line;
+  });
   await page.evaluate(() => {
     reader.page.scrollTop = 0;
   });
@@ -418,6 +470,7 @@ try {
   await page.evaluate(() =>
     document.body.style.setProperty('--interactive-accent', 'rgb(27, 105, 98)'),
   );
+  await checkHints('.rpr-row');
   const line = await page
     .locator('.rpr-row .rpr-meta')
     .first()
@@ -443,7 +496,7 @@ try {
     events.create.forEach((cb) => cb(fresh));
   });
   await page.waitForFunction(
-    () => document.querySelector('.rpr-row')?.title === 'Zebra',
+    () => document.querySelector('.rpr-row strong')?.textContent === 'Zebra',
   );
   assert.ok(
     await page.evaluate(
@@ -498,15 +551,28 @@ try {
       delay: 650,
       placement: 'top',
       gap: 7,
+      classes: ['rpr-tooltip'],
     });
   };
-  await checkIcon(page.locator('.rpr-tip button'), 'Highlight');
+  await checkIcon(page.locator('.rpr-tip button').first(), 'Highlight');
+  await checkIcon(page.locator('.rpr-tip button').last(), 'Add footnote');
   await page.keyboard.press('h');
   await page.waitForSelector('.rpr-reading mark');
   assert.equal(
     await page.locator('.rpr-reading mark').textContent(),
     'Walking',
   );
+  const inlineMark = page.locator('.rpr-reading mark').first();
+  await inlineMark.hover();
+  await checkHints('.rpr-reading mark');
+  await page.mouse.move(0, 0);
+  assert.equal(await inlineMark.getAttribute('aria-label'), null);
+  // A foreign tooltip can supply only a delay. Never overwrite or remove it.
+  await inlineMark.evaluate((el) => (el.dataset.tooltipDelay = '900'));
+  await inlineMark.hover();
+  await page.mouse.move(0, 0);
+  assert.equal(await inlineMark.getAttribute('data-tooltip-delay'), '900');
+  await inlineMark.evaluate((el) => delete el.dataset.tooltipDelay);
   await page.click('.rpr-reading mark');
   assert.deepEqual(await page.evaluate(() => window.clipboardCalls), []);
   const checkActions = async (selector) => {
@@ -529,7 +595,7 @@ try {
         };
       }),
     );
-    assert.equal(boxes.length, 2);
+    assert.equal(boxes.length, selector === '.rpr-tip' ? 3 : 2);
     for (const box of boxes) {
       assert.ok(Math.abs(box.dy) < 1);
       assert.equal(box.icon, 16);
@@ -572,10 +638,16 @@ try {
   );
   await showPane('Article');
   assert.equal(await page.locator('.rpr-highlights button').count(), 0);
-  const archiveAction = page.locator('.rpr-details [aria-label="Archive"]');
+  const archiveAction = page.locator(
+    '.rpr-details [aria-label="Archive and keep the file"]',
+  );
   assert.equal(await archiveAction.textContent(), 'Archive');
-  assert.equal(await archiveAction.getAttribute('aria-label'), 'Archive');
+  assert.equal(
+    await archiveAction.getAttribute('aria-label'),
+    'Archive and keep the file',
+  );
   assert.equal(await page.locator('.rpr-intro button').count(), 0);
+  await checkHints('.rpr-finish button, .rpr-original, .rpr-quote');
   const position = await archiveAction.boundingBox();
   assert.ok(position.height >= 44);
   const facts = await page.locator('.rpr-data').boundingBox();
@@ -658,7 +730,7 @@ try {
       at: snapshot.at,
     }),
   );
-  await page.click('.rpr-footer [aria-label="Archive"]');
+  await page.click('.rpr-footer [aria-label="Archive and keep the file"]');
   await page.waitForFunction(
     () => reader?.session?.row.title === 'The notebook',
   );
@@ -718,7 +790,7 @@ try {
   assert.equal(await page.locator('.rpr-percent').count(), 0);
   await showPane('Article');
   await page.evaluate(() => (app.workspace.activeLeaf = details));
-  await page.click('.rpr-details [aria-label="Archive"]');
+  await page.click('.rpr-details [aria-label="Archive and keep the file"]');
   await page.waitForFunction(() => reader?.session.row.file === next);
   assert.ok(await page.evaluate(() => right.collapsed));
   await page.evaluate(() => {
@@ -827,7 +899,9 @@ try {
   const copyAll = page.locator('.rpr-highlights button');
   await checkIcon(copyAll, 'Copy all highlights with source');
   assert.equal(
-    await page.locator('.rpr-details [aria-label="Archive"]').count(),
+    await page
+      .locator('.rpr-details [aria-label="Archive and keep the file"]')
+      .count(),
     0,
   );
   await copyAll.click();
@@ -846,11 +920,16 @@ try {
   assert.deepEqual(await secondQuote.boundingBox(), beforeHover);
   await secondQuote.click({ button: 'right' });
   assert.deepEqual(await page.locator('.menu button').allTextContents(), [
+    'Add footnote',
     'Copy highlight',
     'Copy with source',
     'Select text',
     'Remove highlight',
   ]);
+  assert.equal(
+    await menuItem('Add footnote').getAttribute('data-icon'),
+    'asterisk',
+  );
   await menuItem('Copy highlight').click();
   assert.equal(
     await page.evaluate(() => copied),

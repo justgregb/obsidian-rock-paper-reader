@@ -6,6 +6,20 @@
   --rpr-muted: var(--text-muted);
   font-family: var(--font-interface);
 }
+/* Hider suppresses all native hints. Keep only the reader's hints visible. */
+.hider-tooltips .tooltip.rpr-tooltip {
+  display: block;
+}
+.tooltip.rpr-tooltip {
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 4px 8px;
+  border-radius: var(--radius-s, 5px);
+  font-size: var(--font-ui-smaller, 12px);
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 .view-content.rpr.rpr-list {
   --rpr-inset: 14px;
   --rpr-row-pad: 8px;
@@ -458,6 +472,7 @@
   }
 }
 .rpr-list .rpr-passage {
+  --rpr-quote-pad: 6px;
   padding-block: 4px;
 }
 .rpr-list .rpr-passage + .rpr-passage {
@@ -467,8 +482,8 @@
   font: 1em/1.55 var(--font-text);
   white-space: pre-wrap;
   cursor: pointer;
-  margin-inline: -6px;
-  padding: 5px 6px;
+  margin-inline: calc(-1 * var(--rpr-quote-pad));
+  padding: 5px var(--rpr-quote-pad);
   border-radius: var(--radius-s);
   -webkit-user-select: text;
   user-select: text;
@@ -477,14 +492,25 @@
   outline: 2px solid var(--rpr-accent);
   outline-offset: -2px;
 }
-@media (hover: hover) {
-  .rpr-list .rpr-quote:hover {
-    background: var(--rpr-tint);
-  }
+/* Keep the entire row tappable, but paint only the text on each line. */
+.rpr-list .rpr-excerpt {
+  --rpr-ink: var(--highlight-background, var(--text-highlight-bg, var(--rpr-tint)));
+  background: linear-gradient(
+    transparent 74%,
+    color-mix(in srgb, var(--rpr-ink) 48%, transparent) 74%
+  );
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
-.rpr-list .rpr-passage[aria-current='location'] .rpr-quote,
-.rpr-list .rpr-quote:active {
-  background: color-mix(in srgb, var(--rpr-accent) 10%, transparent);
+.rpr-list .rpr-passage[aria-current='location'] .rpr-excerpt,
+.rpr-list .rpr-quote:active .rpr-excerpt {
+  background: color-mix(in srgb, var(--rpr-ink) 58%, transparent);
+}
+@media (hover: hover) {
+  .rpr-list .rpr-quote:hover .rpr-excerpt {
+    background: color-mix(in srgb, var(--rpr-ink) 80%, transparent);
+  }
 }
 .is-mobile .rpr-list .rpr-quote {
   min-height: 44px;
@@ -523,4 +549,215 @@
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.markdown-preview-view.rpr-reading .rpr-footnote-hidden {
+  display: none;
+}
+
+/* Footnotes live outside the virtualized article text. */
+.rpr-reading.rpr-note-inset > .markdown-preview-sizer {
+  width: calc(100% - var(--rpr-note-space));
+  margin-inline: auto;
+}
+.rpr-tools .rpr-margins {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.rpr .rpr-sidenote,
+.rpr .rpr-annotation {
+  cursor: pointer;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.4em;
+  font: 400 var(--font-ui-small, 13px)/1.45 var(--font-interface);
+  color: var(--text-normal);
+  color: color-mix(in srgb, var(--text-normal) 55%, var(--rpr-muted));
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 4px 6px;
+}
+.rpr :is(.rpr-annotation, .rpr-sidenote) button.rpr-icon {
+  display: grid;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+  background: transparent;
+  color: var(--rpr-accent);
+  height: 1.45em;
+  width: auto;
+  min-width: 0.65em;
+  justify-items: start;
+  white-space: nowrap;
+}
+.rpr :is(.rpr-annotation, .rpr-sidenote) .rpr-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-style: normal;
+}
+.rpr :is(.rpr-annotation, .rpr-sidenote) .rpr-label a {
+  color: var(--link-color, var(--rpr-accent));
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.13em;
+}
+.rpr .rpr-icon sup.rpr-footnote-number {
+  position: relative;
+  top: -0.28em;
+  font: 600 0.82em/1 var(--font-interface);
+  font-variant-numeric: tabular-nums;
+}
+.rpr .rpr-annotation {
+  width: calc(100% + 2 * var(--rpr-quote-pad));
+  margin-inline: calc(-1 * var(--rpr-quote-pad));
+  font-size: 1em;
+  padding: 3px var(--rpr-quote-pad);
+  min-height: 24px;
+}
+.is-mobile .rpr .rpr-annotation {
+  min-height: 44px;
+  padding-block: max(4px, calc(22px - 0.725em));
+}
+.rpr .rpr-sidenote {
+  position: absolute;
+  pointer-events: auto;
+  left: var(--rpr-note-left);
+  width: fit-content;
+  max-width: var(--rpr-note-width);
+}
+/* Let the first line set the visible height. The compact touch target
+   retains its full size, and keyboard focus keeps the standard outline. */
+.rpr .rpr-margins:not(.is-compact) .rpr-sidenote {
+  min-height: 0;
+  padding-block: 0;
+}
+.rpr :is(.rpr-sidenote, .rpr-annotation):hover {
+  background: transparent;
+  color: var(--rpr-accent);
+}
+.rpr-sidenote .rpr-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--rpr-note-lines, 6);
+  overflow: hidden;
+}
+.rpr .rpr-margins.is-compact .rpr-label,
+.rpr .rpr-annotation[hidden],
+.rpr .rpr-note-actions button[hidden] {
+  display: none;
+}
+.rpr .is-compact .rpr-sidenote {
+  display: grid;
+  place-items: center;
+  width: var(--rpr-note-width);
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+}
+.rpr .is-compact .rpr-sidenote .rpr-icon {
+  justify-items: center;
+}
+.rpr .is-compact .rpr-sidenote .rpr-footnote-number {
+  top: 0;
+  font-size: 0.95em;
+}
+.rpr .rpr-note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  font-size: var(--font-ui-small, 13px);
+  color: var(--text-normal);
+  pointer-events: auto;
+}
+.rpr-tools > .rpr-note-editor {
+  position: absolute;
+  z-index: 6;
+  width: min(288px, calc(100% - 12px));
+  border: 1px solid var(--rpr-edge);
+  border-radius: var(--radius-m, 8px);
+  padding: 10px;
+  background: var(--background-primary, #fff);
+  box-shadow: var(--shadow-s, 0 4px 16px #0001);
+  max-height: calc(100% - 12px);
+  overflow: auto;
+}
+.rpr-passage > .rpr-note-editor {
+  padding: 4px 0 8px;
+}
+.rpr .rpr-note-editor textarea {
+  width: 100%;
+  font: inherit;
+  line-height: 1.5;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 7px 9px;
+  height: auto;
+  min-height: 5em;
+  max-height: 36vh;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.is-mobile .rpr .rpr-note-editor textarea {
+  font-size: 16px;
+}
+.rpr .rpr-note-matches {
+  max-height: min(112px, 22vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rpr .rpr-note-matches[hidden] {
+  display: none;
+}
+.rpr .rpr-note-match {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--radius-s, 5px);
+}
+.rpr .rpr-note-match > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.rpr .rpr-note-match small {
+  color: var(--text-muted);
+  max-width: 42%;
+}
+.rpr .rpr-note-match:hover,
+.rpr .rpr-note-match[aria-selected="true"] {
+  background: var(--rpr-tint);
+}
+.is-mobile .rpr .rpr-note-match {
+  min-height: 40px;
+}
+.rpr .rpr-note-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rpr .rpr-note-actions .rpr-icon-btn,
+.rpr .rpr-note-actions .rpr-note-confirm {
+  margin-inline-end: auto;
+}
+.rpr .rpr-tip button.rpr-note-confirm,
+.rpr .rpr-note-confirm,
+.rpr .rpr-note-error {
+  color: var(--text-error);
+}
+.rpr .rpr-note-error:empty {
+  display: none;
+}
+.is-mobile .rpr .rpr-note-actions button {
+  min-height: 40px;
 }

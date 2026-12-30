@@ -1,5 +1,5 @@
 import { Menu } from 'obsidian';
-import { copyHighlight, report } from './ui.js';
+import { copyHighlight, noteAction, report } from './ui.js';
 
 // Keep one set of handlers per Article pane, including when highlights change.
 export function bindQuotes(view) {
@@ -35,7 +35,7 @@ export function bindQuotes(view) {
     cancel();
     if (!panel.contains(quote)) return;
     blocked = quote;
-    const { mark, row } = view.entries[quote.dataset.index];
+    const { mark, row, quote: container } = view.entries[quote.dataset.index];
     const menu = new Menu();
     const add = (title, icon, run) =>
       menu.addItem((item) =>
@@ -50,6 +50,10 @@ export function bindQuotes(view) {
             }
           }),
       );
+    const note = noteAction(mark);
+    add(note.label, note.icon, () =>
+      view.editNote({ row, mark, quote: container }),
+    );
     add('Copy highlight', 'copy', () =>
       copyHighlight(win, view.app, row, mark.text, false),
     );
@@ -59,10 +63,12 @@ export function bindQuotes(view) {
     add('Select text', 'text-select', () =>
       win.requestAnimationFrame(() => select(quote)),
     );
-    menu.addSeparator();
-    add('Remove highlight', 'highlighter', () =>
-      view.removeHighlight(row.file, mark),
-    );
+    if (!mark.annotation) {
+      menu.addSeparator();
+      add('Remove highlight', 'highlighter', () =>
+        view.removeHighlight(row.file, mark),
+      );
+    }
     menu.showAtPosition({ x, y });
   }
 

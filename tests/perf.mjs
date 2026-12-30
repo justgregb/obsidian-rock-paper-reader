@@ -1,3 +1,4 @@
+import { footnotePerf } from './footnote-perf.mjs';
 import { launch } from './browser.mjs';
 import assert from 'node:assert/strict';
 
@@ -229,7 +230,8 @@ try {
       await plugin.reload(false);
       if (
         plugin.rows[0].file !== next ||
-        plugin.list().results.firstChild.title !== next.basename
+        plugin.list().results.firstChild.querySelector('strong').textContent !==
+          next.basename
       )
         throw Error('Deleted clipping still in queue');
     });
@@ -287,7 +289,10 @@ try {
       const buttons = [...plugin.list().results.children];
       if (
         buttons.length !== plugin.rows.length ||
-        buttons.some((b, i) => b.title !== plugin.rows[i].title) ||
+        buttons.some(
+          (b, i) =>
+            b.querySelector('strong').textContent !== plugin.rows[i].title,
+        ) ||
         plugin.rows[0].file !== clips[1]
       )
         throw Error('Incorrect order after burst');
@@ -305,7 +310,9 @@ try {
         reader.interact();
         reader.page.scrollTop = 740;
         reader.session.pending = { percent: 35, position: '', at: Date.now() };
-        await pane.finishRow.querySelector('[aria-label="Archive"]').onclick();
+        await pane.finishRow
+          .querySelector('[aria-label="Archive and keep the file"]')
+          .onclick();
       },
       true,
     );
@@ -428,6 +435,8 @@ try {
     return metrics;
   });
   console.table(metrics);
+  await footnotePerf(browser);
+  await footnotePerf(browser, true);
   if (!process.env.BUNDLE) {
     for (const name of ['open', 'rapid', 'archive', 'panelArchive']) {
       assert.equal(metrics[name].requests, 1, name);
@@ -498,6 +507,7 @@ try {
     assert.equal(metrics.quoteJump.writes, 0);
     assert.equal(metrics.quoteEdit.replacements, 0);
     assert.equal(metrics.quoteEdit.reads, 0);
+    assert.equal(metrics.quoteEdit.visits, 0);
     assert.equal(metrics.quoteEdit.writes, 1);
     assert.equal(metrics.burst.reads, 3);
     assert.equal(metrics.burst.visits, 3);

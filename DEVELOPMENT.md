@@ -16,7 +16,8 @@ On Linux, use `npx playwright install --with-deps webkit` if system libraries ar
 | `npm run build` | Browser bundle in `main.js` with license notices |
 | `npm run test:web` | Desktop and narrow layouts, sidebar tabs, navigation, selection, archive and undo |
 | `npm run test:handoff` | Two isolated WebKit sessions exchanging a Markdown note, touch controls and external changes |
-| `npm run test:perf` | File reads, writes, sorts, session reuse and row updates across 503 synthetic notes |
+| `npm run test:notes` | Footnote editing, links, margin layout, touch controls and sync conflicts |
+| `npm run test:perf` | File reads, writes, sorts and row updates across 503 notes, plus footnote rendering and layout |
 | `node verify-release.mjs` | Version consistency, bundle syntax, CSS checks, attribution and SHA-256 checksums |
 
 The WebKit tests load the built plugin with a simulated Obsidian host. They use sample notes. Check app suspension and Obsidian Sync on a physical phone separately.

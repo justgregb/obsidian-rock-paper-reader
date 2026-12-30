@@ -1,9 +1,10 @@
+import { withoutNotes } from './annotation.js';
 import { bodyIndex } from './notes.js';
 // Obsidian's preview scroll coordinate includes the YAML lines. Store it relative
 // to the body, so adding progress properties doesn't advance the next resume.
 function signature(line) {
   let h = 0;
-  for (const c of line.replaceAll('==', '').trim().slice(0, 100))
+  for (const c of withoutNotes(line).replaceAll('==', '').trim().slice(0, 100))
     h = (Math.imul(31, h) + c.charCodeAt(0)) | 0;
   return (h >>> 0).toString(36);
 }

@@ -1,3 +1,4 @@
+import { withoutNotes } from './annotation.js';
 import { parseDocument, isMap, isScalar } from 'yaml';
 
 export const defaults = {
@@ -175,7 +176,10 @@ export function summary(file, parsed, cfg, minutes) {
     published: clean(m.published),
     minutes:
       minutes ??
-      Math.max(1, Math.round((body.match(/\S+/g) || []).length / 225)),
+      Math.max(
+        1,
+        Math.round((withoutNotes(body).match(/\S+/g) || []).length / 225),
+      ),
     progress: readProgress(m),
   };
 }

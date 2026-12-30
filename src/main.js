@@ -7,6 +7,7 @@ import {
   Notice,
   normalizePath,
 } from 'obsidian';
+import { hint } from './tooltip.js';
 import { registerActions } from './actions.js';
 import { Library } from './library.js';
 import { el, report } from './ui.js';
@@ -70,9 +71,11 @@ export default class RockPaperReader extends Plugin {
       },
     });
     registerActions(this);
-    this.addRibbonIcon('book-open-text', 'Rock Paper Reader — Show Queue', () =>
+    const ribbonLabel = 'Rock Paper Reader — Show Queue';
+    const ribbon = this.addRibbonIcon('book-open-text', ribbonLabel, () =>
       this.showPane(LIST).catch(report),
     );
+    hint(ribbon, ribbonLabel);
     this.registerObsidianProtocolHandler(VIEW, (params) =>
       this.open(
         params.action === 'continue' || params.resume === '1'
@@ -163,7 +166,10 @@ export default class RockPaperReader extends Plugin {
   async detach() {
     const r = this.reader;
     if (!r) return;
-    this.article()?.track(null);
+    // The tracker is about to be disposed. Detaching the panel first would
+    // build a second, margin-only index just to throw it away.
+    const pane = this.article();
+    if (pane?.trackedReader === r) pane.trackedReader = null;
     this.reader = null;
     this.removeChild(r);
     await r.serial;
@@ -171,19 +177,12 @@ export default class RockPaperReader extends Plugin {
   async syncView(prepared) {
     const id = ++this.call;
     const ws = this.app.workspace;
-    const leaf = ws.activeLeaf;
+    const leaf = this.readingLeaf();
     const v = leaf?.view;
     if (this.closed || this.opening) return;
     if (v instanceof MarkdownView && this.previews.get(v)?.file !== v.file)
       this.previews.delete(v);
-    if (
-      this.reader?.valid() &&
-      (this.reader.view === v ||
-        ((leaf?.getRoot() === ws.rightSplit ||
-          leaf?.getRoot() === ws.leftSplit) &&
-          this.reader.page.isConnected))
-    )
-      return;
+    if (this.reader?.valid() && this.reader.view === v) return;
     await this.detach();
     if (id !== this.call || this.closed) return;
     const queuePane = this.list();
@@ -214,13 +213,12 @@ export default class RockPaperReader extends Plugin {
       !note ||
       id !== this.call ||
       this.closed ||
-      ws.activeLeaf !== leaf ||
+      this.readingLeaf() !== leaf ||
       v.file !== file ||
       v.getMode() !== 'preview'
     )
       return;
     this.reader = this.addChild(new ReadingSession(this, v, note, row));
-    this.article()?.track(this.reader);
     queuePane?.selectCurrent(true);
     if (!queuePane && this.library.hasChanges()) this.refreshViews(false);
   }
@@ -288,13 +286,17 @@ export default class RockPaperReader extends Plugin {
       !rebuild &&
       changed.size <= Math.max(1, Math.log2(this.rows.length + 1))
     ) {
+      let repaint = false;
       for (const file of changed) {
         const row = library.item(file, this.cfg, this.local);
+        // Highlight and footnote writes keep the exact row already shown.
+        if (!mount && row && list?.hasRow(row)) continue;
+        repaint = true;
         const index = updateQueue(this.rows, file, row, this.cfg);
         if (!mount) list?.paintChange(file, index);
       }
       if (mount) list?.paintList();
-      else if (list && changed.size) {
+      else if (list && repaint) {
         list.updateCount();
         list.selectCurrent();
       }
@@ -315,14 +317,18 @@ export default class RockPaperReader extends Plugin {
     const v = this.app.workspace.getLeavesOfType(ARTICLE)[0]?.view;
     return v instanceof ArticleView && !v.disposed ? v : null;
   }
-  currentFile() {
+  // A sidebar can own focus at startup or after a plugin reload. Resolve the
+  // same article for the reader and both panels without stealing focus.
+  readingLeaf() {
     const ws = this.app.workspace;
     const active = ws.activeLeaf;
-    const dock =
-      active?.getRoot() === ws.rightSplit || active?.getRoot() === ws.leftSplit;
-    const leaf = dock
-      ? (ws.getMostRecentLeaf?.(ws.rootSplit) ?? this.reader?.leaf)
-      : active;
+    const root = active?.getRoot();
+    if (!active || (root !== ws.rightSplit && root !== ws.leftSplit))
+      return active;
+    return ws.getMostRecentLeaf?.(ws.rootSplit) ?? this.reader?.leaf;
+  }
+  currentFile() {
+    const leaf = this.readingLeaf();
     const file = leaf?.view instanceof MarkdownView ? leaf.view.file : null;
     return belongs(file, this.cfg) ? file : null;
   }
@@ -532,6 +538,7 @@ class FolderSuggest extends AbstractInputSuggest {
   }
   renderSuggestion(folder, el) {
     el.textContent = folder.path;
+    hint(el, folder.path);
   }
   selectSuggestion(folder) {
     this.setValue(folder.path);
@@ -598,7 +605,7 @@ class Preferences extends PluginSettingTab {
             .addDropdown((d) => {
               const input = d.selectEl;
               input.dataset.choice = key;
-              input.setAttribute('aria-label', name);
+              hint(input, name);
               for (const [id, title] of options) d.addOption(id, title);
               d.setValue(value).onChange((v) => save(change(v), input));
               if (this.focusChoice === key) {
@@ -631,7 +638,7 @@ class Preferences extends PluginSettingTab {
           'archive',
           'When I archive',
           cfg.archive
-            ? 'Clears reading progress and opens the next article. Your note and highlights stay in the vault.'
+            ? 'Clears reading progress and opens the next article. Your clipping, highlights and footnotes stay in the vault.'
             : 'Choose a status to enable the Archive button and shortcut.',
           cfg.archive,
           [
@@ -673,6 +680,7 @@ class Preferences extends PluginSettingTab {
         .setDesc(desc)
         .addText((t) => {
           t.setValue(cfg[key]);
+          hint(t.inputEl, title);
           if (key === 'folder')
             this.suggest = new FolderSuggest(this.app, t.inputEl);
           t.inputEl.onblur = () => {
@@ -713,6 +721,7 @@ class Preferences extends PluginSettingTab {
     const footer = el(root, 'p', 'setting-item-description');
     const support = el(footer, 'a', 'external-link', 'Buy me a cuppa');
     support.href = fundingUrl;
+    hint(support, 'Buy me a cuppa');
     support.target = '_blank';
     support.rel = 'noopener noreferrer';
   }

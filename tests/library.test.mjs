@@ -107,6 +107,15 @@ test('one edited clipping is read once and local progress never mutates synced r
     lib
       .items({ ...cfg, sync }, { positions: { [file.path]: { percent: 44 } } })
       .find((r) => r.file === file);
+  const local = { positions: { [file.path]: { percent: 44 } } };
+  const display = () => lib.item(file, { ...cfg, sync: false }, local);
+  const localRow = display();
+  assert.equal(display(), localRow);
+  local.positions[file.path] = { percent: 53 };
+  assert.notEqual(display(), localRow);
+  assert.equal(display().progress.percent, 53);
+  delete local.positions[file.path];
+  assert.equal(display().progress, undefined);
   assert.equal(find(false).progress.percent, 44);
   assert.equal(find(true).progress.percent, 25);
   assert.equal(find(true).author, 'Max');

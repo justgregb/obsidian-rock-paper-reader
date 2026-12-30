@@ -35,9 +35,23 @@ Run **Rock Paper Reader: Show Queue** from the command palette and pick an artic
 
 For an archived clipping, open the note and run **Read Current Note**.
 
-Select a passage and choose the highlighter. Tap a highlight to remove it or copy it with its source.
+Select a passage and choose **Highlight** or **Add footnote**. Saving a footnote also highlights the passage. Tap a highlight to see its actions. The asterisk adds or edits a footnote. The copy button copies the quote with its source.
 
-Run **Show Article** to see your highlights in the sidebar. Tap a quote to jump to it. Right-click or long-press it to copy it with or without a source, select the text or remove the highlight. If you have several highlights, use the copy button beside **Highlights** to copy them all with one citation.
+Type `[[` in a footnote to find a note in your vault. Choose a match with Enter or Tab, or tap it. Format text with Markdown or use **⌘B**, **⌘I** and **⌘K** for bold, italics and links (Ctrl on Windows and Linux).
+
+Footnotes appear in the right margin. On narrow screens, tap the footnote number to read or edit one. Each footnote stays in the Markdown file, so you can read it even with the plugin disabled.
+
+```markdown
+==A highlighted passage==[^reader-1]
+
+[^reader-1]: My thoughts on this passage.
+```
+
+Reading view hides the duplicate entry at the bottom of the article. The author’s citations stay visible.
+
+Run **Show Article** to see highlights and footnotes in the sidebar. Tap a quote to jump to it, or tap the footnote number to edit. Links in the footnote open their destinations. Right-click or long-press a quote to see more actions. In Reading view, tap **×** to remove a highlight. If it has a footnote, tap **✓** to remove both or **←** to go back. To keep the highlight, open the footnote editor and choose **Delete footnote**.
+
+If you have several highlights, use the copy button beside **Highlights** to copy them all with one citation.
 
 | In Reading view | Action |
 | --- | --- |
@@ -60,9 +74,9 @@ Choose **On this device** to keep progress local or **Off** to stop tracking it.
 
 Choosing an archive status enables both buttons in the Article panel and at the end of each queued note.
 
-**Archive** changes the status, clears your progress and keeps the file and highlights. You have eight seconds to undo it if the note hasn’t changed.
+**Archive** changes the status, clears your progress and keeps the clipping, highlights and footnotes. You have eight seconds to undo it if the note hasn’t changed.
 
-**Delete** removes the file and its highlights using Obsidian’s deletion settings. Check the path before confirming. If you sync your vault, the deletion syncs too. Undo only applies to archiving.
+**Delete** removes the clipping, highlights and footnotes using Obsidian’s deletion settings. Check the path before confirming. If you sync your vault, the deletion syncs too. Undo only applies to archiving.
 
 ## Manual installation
 

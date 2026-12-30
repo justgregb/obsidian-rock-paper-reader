@@ -1,6 +1,6 @@
 {
   "name": "rock-paper-reader-plugin",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,8 @@
     "test:perf": "node tests/perf.mjs",
     "test:handoff": "node tests/handoff.mjs",
     "test:web": "node tests/web.mjs",
-    "check": "npm test && npm run build && npm run test:web && npm run test:handoff && npm run test:perf && node verify-release.mjs"
+    "check": "npm test && npm run build && npm run test:web && npm run test:handoff && npm run test:notes && npm run test:perf && node verify-release.mjs",
+    "test:notes": "node tests/annotation.mjs"
   },
   "dependencies": {
     "yaml": "2.9.1"

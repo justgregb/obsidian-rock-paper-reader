@@ -1,3 +1,4 @@
+import { hint } from './tooltip.js';
 import { Notice } from 'obsidian';
 import { belongs, guard, summary, progressPatch, patchNote } from './notes.js';
 import { el, report } from './ui.js';
@@ -26,6 +27,7 @@ export function offerUndo(
   el(bar, 'span', '', 'Archived “' + title + '”');
   const undo = el(bar, 'button', '', 'Undo');
   undo.type = 'button';
+  hint(undo, 'Undo archive and restore reading progress');
   const notice = new Notice(fragment, 8000);
   const dismiss = () => {
     clearTimeout(timer);

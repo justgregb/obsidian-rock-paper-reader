@@ -1,5 +1,6 @@
 import { neighbor, readerKey } from './actions.js';
 import { Component, Platform } from 'obsidian';
+import { bindHighlightHints } from './tooltip.js';
 import { offerUndo } from './undo.js';
 import {
   guard,
@@ -25,16 +26,31 @@ import {
   lineMap,
   furthest,
 } from './position.js';
-import { planHighlight, selectedPassage } from './highlights.js';
+import {
+  planHighlight,
+  selectedPassage,
+  selectionMarks,
+} from './highlights.js';
 import {
   el,
   button,
+  noteAction,
   report,
   copyButton,
   sourceLink,
   finishButtons,
 } from './ui.js';
-import { displayDate } from './article.js';
+import {
+  displayDate,
+  annotate,
+  removeAnnotatedHighlight,
+  notePassages,
+  passageAt,
+  withHighlight,
+} from './article.js';
+import { hasNotes } from './annotation.js';
+import { openEditor } from './note-editor.js';
+import { followPassages } from './margins.js';
 import { DeleteClipping } from './delete.js';
 
 // A temporary set of commands and listeners on a native Markdown preview.
@@ -151,6 +167,7 @@ export class ReadingSession extends Component {
     this.registerDomEvent(this.doc, 'selectionchange', () => {
       if (!this.selecting) this.offerSoon();
     });
+    if (!Platform.isMobile) bindHighlightHints(this);
     this.tip.onmousedown = (e) => e.preventDefault();
     this.tip.onpointerdown = () => clearTimeout(this.offerTimer);
     this.registerDomEvent(
@@ -168,20 +185,7 @@ export class ReadingSession extends Component {
         e.preventDefault();
         const r = this.doc.createRange();
         r.selectNodeContents(mark);
-        try {
-          this.offer(
-            r,
-            selectedPassage(
-              this.body,
-              r,
-              s.note,
-              this.p.contexts,
-              s.row.file.path,
-            ),
-          );
-        } catch (error) {
-          report(error);
-        }
+        this.offer(r, mark);
       },
       true,
     );
@@ -200,12 +204,7 @@ export class ReadingSession extends Component {
       () => {
         this.passages?.schedule();
         if (!this.tip.hidden) this.tip.hidden = true;
-        if (
-          !this.valid() ||
-          this.doc.hidden ||
-          this.app.workspace.activeLeaf !== this.leaf
-        )
-          return;
+        if (!this.valid() || this.doc.hidden || !this.isReadingLeaf()) return;
         const height = this.page.clientHeight;
         if (!height) return;
         const top = this.page.scrollTop;
@@ -268,6 +267,9 @@ export class ReadingSession extends Component {
       if (
         records.every(
           ({ target, addedNodes, removedNodes }) =>
+            (target.nodeType === 1 ? target : target.parentElement)?.closest(
+              '.metadata-container',
+            ) ||
             this.subheader.contains(target) ||
             this.footer?.contains(target) ||
             (!removedNodes.length &&
@@ -283,14 +285,30 @@ export class ReadingSession extends Component {
     this.subheader = this.doc.createElement('div');
     this.subheader.className = 'rpr rpr-subheader';
     this.updateSubheader();
-    this.watchPreview();
-    this.attachExtras();
+    // Reuse a ready Article panel before scheduling the first layout.
     this.updateArchive();
+    if (!this.archiveButton) this.attachExtras();
+    const panel = this.p.article();
+    if (
+      panel?.articleFile === s.row.file &&
+      panel.body === s.note.body &&
+      panel.entries?.length
+    )
+      panel.track(this);
+    else this.syncPassages();
+    if (!this.passages) this.watchPreview(null);
     this.p.previews.set(this.view, { file: s.row.file, page: this.page });
     if (top !== null && this.page.scrollTop !== top) this.page.scrollTop = top;
     if (previous?.returnPoint && previous.file === s.row.file)
       this.restoreSoon(previous.returnPoint);
     else this.resume(!returning);
+  }
+  isReadingLeaf() {
+    // Scrolling with a trackpad doesn't necessarily move focus out of a sidebar.
+    return (
+      this.app.workspace.activeLeaf === this.leaf ||
+      this.p.readingLeaf() === this.leaf
+    );
   }
   get progress() {
     const { row } = this.session;
@@ -329,6 +347,32 @@ export class ReadingSession extends Component {
       remainingTime(row.minutes, this.savedPosition?.percent) ||
       row.minutes + ' min read';
     if (this.readTime.textContent !== label) this.readTime.textContent = label;
+  }
+  // The margin and Article pane share one set of rendered marks. With
+  // neither a pane nor notes there is no scroll tracker or passage scan.
+  syncPassages(panel) {
+    if (panel !== undefined) this.passagePanel = panel;
+    if (!this.valid()) return;
+    const note = this.session.note;
+    // The panel can receive an external change before the reader. Wait for
+    // acceptExternal instead of rebuilding a tracker for the outgoing body.
+    if (panel && panel.body !== note.body) return;
+    const view =
+      this.passagePanel?.body === note.body && this.passagePanel.entries.length
+        ? this.passagePanel
+        : null;
+    const entries =
+      view?.entries ??
+      (hasNotes(note.body) ? notePassages(note).map((mark) => ({ mark })) : []);
+    if (!entries.length && !this.passages) return;
+    if (entries.length && this.passages) {
+      this.passages.rebind(entries, view?.panel);
+      return;
+    }
+    this.passages?.close();
+    this.watchPreview(
+      entries.length ? followPassages(this, entries, view?.panel) : null,
+    );
   }
   // Reading view may replace either end of the preview as it scrolls.
   // Share one observer with the passage index.
@@ -418,6 +462,8 @@ export class ReadingSession extends Component {
     clearTimeout(this.offerTimer);
     this.stopRestore();
     this.previewObserver.disconnect();
+    this.passages?.close();
+    this.editor?.close();
     this.confirmation?.close();
     this.subheader?.remove();
     this.footer?.remove();
@@ -437,6 +483,7 @@ export class ReadingSession extends Component {
     const s = this.session;
     this.stamp = stamp;
     if (s.note.raw === note.raw) {
+      reuseBody(s.note, note);
       s.note = note;
       s.row = row;
       return;
@@ -458,7 +505,8 @@ export class ReadingSession extends Component {
     }
     s.note = note;
     s.row = row;
-    this.passages?.invalidate();
+    if (bodyChanged) this.syncPassages();
+    else this.passages?.invalidate();
     this.updateSubheader();
     this.updateArchive();
     s.top = this.page.scrollTop;
@@ -508,7 +556,7 @@ export class ReadingSession extends Component {
         s.map.header = updated.header;
         this.passages?.invalidate();
       }
-      // Our guarded edits only change progress, status or == delimiters.
+      // Guarded edits change progress, status, highlights or inline notes.
       // They preserve the source, title, dates and word count.
       if (rebased)
         s.row = summary(s.row.file, updated, this.p.cfg, s.row.minutes);
@@ -521,8 +569,9 @@ export class ReadingSession extends Component {
       const record = this.p.library.saved(s.row.file, updated, s.row);
       this.stamp = record.stamp;
       if (!this.p.closed && this.valid()) {
+        this.p.article()?.acceptSave(record, rebased ? undefined : base.body);
         if (sameBody) this.updateSubheader();
-        this.p.article()?.acceptSave(record, sameBody && !rebased);
+        else if (!this.passagePanel) this.syncPassages();
       }
       return true;
     });
@@ -542,7 +591,7 @@ export class ReadingSession extends Component {
       const height =
         this.valid() &&
         this.page.isConnected &&
-        this.app.workspace.activeLeaf === this.leaf &&
+        this.isReadingLeaf() &&
         !this.doc.hidden &&
         this.page.clientHeight;
       const viewport = height
@@ -729,59 +778,215 @@ export class ReadingSession extends Component {
     clearTimeout(this.offerTimer);
     this.offerTimer = setTimeout(() => {
       const r = this.range();
-      if (r && !this.selecting) this.offer(r, false);
-      else if (!this.removing) this.tip.hidden = true;
+      if (r && !this.selecting) this.offer(r);
+      else if (!this.clickedMark) this.tip.hidden = true;
     }, 100);
   }
-  offer(r, passage) {
+  offer(r, clickedMark) {
+    const tip = this.tip;
+    this.clickedMark = !!clickedMark;
+    const marks = clickedMark ? [clickedMark] : selectionMarks(r);
+    if (!marks) {
+      tip.hidden = true;
+      return;
+    }
+    const initial = this.session.note;
+    let passage;
+    if (marks.length) {
+      try {
+        passage = selectedPassage(
+          this.body,
+          marks,
+          initial,
+          this.p.contexts,
+          this.session.row.file.path,
+        );
+      } catch (error) {
+        // Selecting text for native copy should never produce a notice.
+        if (clickedMark) report(error);
+      }
+      if (!passage) {
+        tip.hidden = true;
+        return;
+      }
+    }
     const remove = !!passage;
-    const source = this.session.note.body;
+    const source = initial.body;
     const check = () => {
       if (!this.valid() || source !== this.session.note.body)
         throw Error('This passage changed. Select it again.');
     };
-    const box = this.contentEl.getBoundingClientRect(),
-      rect = r.getBoundingClientRect();
-    const tip = this.tip;
+    const rect = r.getBoundingClientRect();
     tip.replaceChildren();
-    this.removing = remove;
-    button(
-      tip,
-      remove ? 'x' : 'highlighter',
-      remove ? 'Remove highlight' : 'Highlight',
-      async () => {
+    if (passage?.annotation) {
+      const label = 'Remove highlight and footnote';
+      button(tip, 'x', label, async () => {
         check();
-        return this.mark(r, passage);
-      },
-    );
+        if (this.editor?.root.isConnected) {
+          tip.hidden = true;
+          this.editor.focus();
+          return;
+        }
+        // A second tap at the original × can only go back. Reuse the
+        // existing actions so the selection never needs resolving twice.
+        const actions = Array.from(tip.children);
+        tip.replaceChildren();
+        const back = button(
+          tip,
+          'arrow-left',
+          'Back to highlight actions',
+          () => {
+            if (tip.hidden || !tip.contains(back)) return;
+            tip.replaceChildren(...actions);
+            this.placeTip(rect, remove);
+            actions[0].focus({ preventScroll: true });
+          },
+        );
+        const confirm = button(
+          tip,
+          'check',
+          'Confirm removal of highlight and footnote',
+          async () => {
+            if (tip.hidden || !tip.contains(confirm)) return;
+            tip.hidden = true;
+            if (this.editor?.root.isConnected) return this.editor.focus();
+            await this.saveFootnote(initial, passage, '', {
+              removeHighlight: true,
+            });
+          },
+        );
+        confirm.classList.add('rpr-note-confirm');
+        this.placeTip(rect, remove);
+        back.focus({ preventScroll: true });
+      });
+    } else {
+      button(
+        tip,
+        remove ? 'x' : 'highlighter',
+        remove ? 'Remove highlight' : 'Highlight',
+        async () => {
+          check();
+          return this.mark(r, passage);
+        },
+      );
+    }
+    const note = noteAction(passage);
+    button(tip, note.icon, note.label, async () => {
+      check();
+      this.editNote(passage, r, rect);
+    });
     if (remove)
       copyButton(tip, this.app, this.session.row, passage.text, check);
+    this.placeTip(rect, remove);
+  }
+  placeTip(rect, remove) {
+    const box = this.contentEl.getBoundingClientRect();
+    const tip = this.tip;
     // Always measure against the whole reading area, even after a menu near the edge.
     tip.style.left = '0px';
     tip.hidden = false;
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
     tip.style.left =
       Math.max(
         6,
         Math.min(
-          box.width - tip.offsetWidth - 6,
-          rect.left - box.left + rect.width / 2 - tip.offsetWidth / 2,
+          box.width - width - 6,
+          rect.left - box.left + (rect.width - width) / 2,
         ),
       ) + 'px';
     const gap = Platform.isMobile ? 24 : 9;
-    const above = rect.top - box.top - tip.offsetHeight - gap;
+    const above = rect.top - box.top - height - gap;
     const below = rect.bottom - box.top + gap;
     const preferBelow =
-      Platform.isMobile && !remove && below + tip.offsetHeight < box.height - 6;
+      Platform.isMobile && !remove && below + height < box.height - 6;
     tip.style.top =
       Math.max(
         6,
         Math.min(
-          box.height - tip.offsetHeight - 6,
+          box.height - height - 6,
           !preferBelow && above > 6 ? above : below,
         ),
       ) + 'px';
   }
+  editNote(passage, range, anchor, parent) {
+    if (!this.valid() || this.session.busy) return;
+    const s = this.session;
+    const initial = s.note;
+    let draft;
+    if (passage) {
+      // A margin button can still be on screen until the next layout frame
+      // after sync. Never open a stale note over the new revision.
+      const current = passageAt(initial, passage.ranges[0].start);
+      if (
+        !current ||
+        current.text !== passage.text ||
+        current.annotation !== passage.annotation ||
+        current.ranges.at(-1).end !== passage.ranges.at(-1).end
+      )
+        return report(new Error('This highlight changed. Choose it again.'));
+      passage = current;
+    } else {
+      const ranges = planHighlight(
+        this.body,
+        range,
+        s.note,
+        this.p.contexts,
+        s.row.file.path,
+      );
+      ({ draft, passage } = withHighlight(s.note, ranges));
+    }
+    clearTimeout(this.offerTimer);
+    this.tip.hidden = true;
+    this.win.getSelection()?.removeAllRanges();
+    openEditor(this, passage, parent, anchor, (text) =>
+      this.saveFootnote(initial, passage, text, { draft }),
+    );
+  }
+  async saveFootnote(
+    initial,
+    passage,
+    text,
+    { draft, removeHighlight = false },
+  ) {
+    const source = initial.body;
+    const s = this.session;
+    const changed = () =>
+      Error(
+        text
+          ? 'This clipping changed. Copy your footnote before reopening the highlight.'
+          : 'This clipping changed. Reopen the highlight and try again.',
+      );
+    if (!this.valid() || s.busy || source !== s.note.body) throw changed();
+    s.busy = true;
+    try {
+      const pos = capture(this.page, this.preview, s.map);
+      await this.write(s, (n) => {
+        if (n.body !== source) throw changed();
+        if (draft) {
+          const updated = annotate(draft, passage, text);
+          if (n === initial) return updated;
+          const result = {
+            ...n,
+            body: updated.body,
+            raw: n.raw.slice(0, n.end) + updated.body,
+          };
+          reuseBody(updated, result);
+          return result;
+        }
+        // The same body can be reloaded into a fresh record on sync.
+        const current = passageAt(n, passage.ranges[0].start);
+        return removeHighlight
+          ? removeAnnotatedHighlight(n, current)
+          : annotate(n, current, text);
+      });
+      if (this.valid()) this.restoreSoon(pos);
+    } finally {
+      s.busy = false;
+    }
+  }
   async mark(r, passage) {
+    if (passage?.annotation) throw Error('Delete the attached footnote first.');
     const remove = !!passage;
     const s = this.session;
     if (
@@ -823,6 +1028,7 @@ export class ReadingSession extends Component {
       e.metaKey ||
       e.ctrlKey ||
       e.altKey ||
+      this.editor?.root.isConnected ||
       this.doc.querySelector('.modal-container,.menu:not(.rpr-menu)')
     )
       return;

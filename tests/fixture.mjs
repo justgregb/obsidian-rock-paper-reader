@@ -10,6 +10,6 @@ export async function setup(page) {
     await page.addStyleTag({ path: process.env.READER_CSS });
   await page.addStyleTag({ path: 'styles.css' });
   await page.addScriptTag({ path: 'tests/host.js' });
-  await page.addScriptTag({ path: 'main.js' });
+  await page.addScriptTag({ path: process.env.BUNDLE || 'main.js' });
   await page.evaluate(() => start());
 }

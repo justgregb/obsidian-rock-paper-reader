@@ -9,6 +9,7 @@ export class Library {
     // Dirty files still need reading. Changed files need publishing to Queue.
     this.changed = new Set();
     this.rows = new Map();
+    this.localRows = new WeakMap();
     this.pending = new Map();
     this.dirty = new Set();
     this.rescan = true;
@@ -230,7 +231,15 @@ export class Library {
     const row = this.rows.get(file)?.row;
     if (!row || cfg.sync) return row;
     const progress = local.positions?.[file.path];
-    return row.progress === progress ? row : { ...row, progress };
+    if (row.progress === progress) return row;
+    // Local positions are replaced on save. Keep Queue's identity fast path
+    // for highlight-only edits without ever mutating the synced record.
+    let displayed = this.localRows.get(row);
+    if (!displayed || displayed.progress !== progress) {
+      displayed = { ...row, progress };
+      this.localRows.set(row, displayed);
+    }
+    return displayed;
   }
   items(cfg, local) {
     const items = [];

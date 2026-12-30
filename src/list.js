@@ -1,9 +1,18 @@
 import { ItemView, Keymap, Platform, setIcon } from 'obsidian';
+import { hint } from './tooltip.js';
 import { queueTime, canArchive } from './notes.js';
-import { followPassages, mountedMarks } from './current.js';
+import { mountedMarks } from './current.js';
 import { notePassages, displayDate } from './article.js';
 import { bindQuotes } from './quote-actions.js';
-import { el, copyButton, sourceLink, finishButtons } from './ui.js';
+import {
+  el,
+  report,
+  copyButton,
+  noteButton,
+  updateNoteButton,
+  sourceLink,
+  finishButtons,
+} from './ui.js';
 
 // Keep the original queue ID to preserve existing workspace layouts.
 export const LIST = 'rock-paper-reader-list';
@@ -89,21 +98,25 @@ export class QueueView extends ReaderPane {
     };
     return { button, title, author, time };
   }
+  hasRow(row, node = this.nodes?.get(row.file)) {
+    return (
+      node?.row === row &&
+      node.remember === this.p.cfg.remember &&
+      node.button.dataset.path === row.file.path
+    );
+  }
   updateRow(node, row) {
+    if (this.hasRow(row, node)) return;
     const { button, title, author, time } = node;
     const remember = this.p.cfg.remember;
-    if (
-      node.row === row &&
-      node.remember === remember &&
-      button.dataset.path === row.file.path
-    )
-      return;
     node.row = row;
     node.remember = remember;
     if (button.dataset.path !== row.file.path)
       button.dataset.path = row.file.path;
-    if (button.title !== row.title)
-      title.textContent = button.title = row.title;
+    if (title.textContent !== row.title) {
+      title.textContent = row.title;
+      hint(button, row.title);
+    }
     const credit = row.author || row.site;
     if (author.textContent !== credit) author.textContent = credit;
     const percent = remember && row.progress?.percent;
@@ -112,10 +125,15 @@ export class QueueView extends ReaderPane {
     else button.style.removeProperty('--rpr-progress');
     const label = queueTime(row, remember);
     if (time.textContent !== label) time.textContent = label;
+    const description = [credit, label || 'Finished']
+      .filter(Boolean)
+      .join(', ');
+    if (button.getAttribute('aria-description') !== description)
+      button.setAttribute('aria-description', description);
     if (!label && !node.tick) {
       const tick = el(title.parentElement, 'span', 'rpr-icon rpr-finished');
       tick.setAttribute('role', 'img');
-      tick.setAttribute('aria-label', 'Finished');
+      hint(tick, 'Finished');
       setIcon(tick, 'check');
       node.tick = tick;
     } else if (label && node.tick) {
@@ -212,27 +230,31 @@ export class ArticleView extends ReaderPane {
   }
   clearTracking() {
     this.jumpToken = null;
-    this.stopTracking?.();
-    this.stopTracking = null;
-    this.trackedReader = null;
+    this.track(null);
     this.entries = [];
     this.highlightList = null;
   }
   track(reader) {
-    if (!this.entries?.length) reader = null;
-    if (this.trackedReader === reader) return;
-    this.stopTracking?.();
-    this.stopTracking = null;
+    if (!this.entries?.length || reader?.view.file !== this.articleFile)
+      reader = null;
+    if (this.trackedReader && this.trackedReader !== reader)
+      this.trackedReader.syncPassages(null);
     this.trackedReader = reader;
-    if (reader?.valid() && reader.view.file === this.articleFile)
-      this.stopTracking = followPassages(reader, this.entries, this.panel);
+    reader?.syncPassages(this);
   }
-  acceptSave(record, sameBody) {
+  acceptSave(record, previousBody) {
     const { file, note, row, stamp } = record;
     if (this.articleFile !== file) return;
-    if (sameBody && this.articleKey && this.body === note.body) {
+    // A guarded local change preserves the article metadata. Reconcile
+    // just the changed part when the panel has the exact base revision.
+    if (this.articleKey && this.body === previousBody) {
       this.articleStamp = stamp;
       if (this.status !== row.status) this.updateArchive(row);
+      if (note.body !== this.body) {
+        this.body = note.body;
+        this.marks = notePassages(note);
+        this.updateHighlights(row, this.marks);
+      }
     } else {
       this.articleStamp = null;
       this.updateArticle(file, record);
@@ -410,9 +432,17 @@ export class ArticleView extends ReaderPane {
       const fragment = this.doc.createDocumentFragment();
       const added = marks.slice(start, nextEnd).map((mark) => {
         const quote = el(fragment, 'div', 'rpr-passage');
-        const text = el(quote, 'div', 'rpr-quote', mark.text);
+        const text = el(quote, 'div', 'rpr-quote');
+        el(text, 'span', 'rpr-excerpt', mark.text);
         text.tabIndex = 0;
         text.setAttribute('role', 'button');
+        hint(
+          text,
+          Platform.isMobile
+            ? 'Show in article'
+            : 'Show in article. Right-click for options.',
+        );
+        text.setAttribute('aria-description', mark.text);
         text.setAttribute('aria-haspopup', 'menu');
         text.setAttribute('aria-keyshortcuts', 'Shift+F10');
         return { quote, mark, row };
@@ -421,12 +451,27 @@ export class ArticleView extends ReaderPane {
       previous.splice(start, end - start, ...added);
     }
     previous.forEach((entry, i) => {
+      const text = marks[i].annotation;
+      if (!text) {
+        entry.annotation?.remove();
+        entry.annotation = null;
+      } else if (!entry.annotation) {
+        entry.annotation = noteButton(
+          entry.quote,
+          'rpr-annotation',
+          marks[i],
+          this.app,
+          row.file,
+          () => this.editNote(entry),
+        );
+      } else if (entry.mark !== marks[i]) {
+        updateNoteButton(entry.annotation, marks[i], this.app, row.file);
+      }
       entry.mark = marks[i];
       if (changed && i >= start)
         entry.quote.firstElementChild.dataset.index = String(i);
     });
-    if (this.stopTracking) this.p.reader?.passages?.invalidate();
-    else this.track(this.p.reader);
+    this.track(this.p.reader);
   }
   updateArchive(row = this.p.library.rows.get(this.articleFile)?.row) {
     if (!this.details || !row || this.articleFile !== row.file) return;
@@ -477,6 +522,15 @@ export class ArticleView extends ReaderPane {
       throw Error('This passage changed. Choose a highlight again.');
     }
     return reader;
+  }
+  async editNote({ row, mark, quote }) {
+    try {
+      const reader = await this.passageReader(row.file, mark);
+      if (reader?.valid() && this.panel.contains(quote))
+        reader.editNote(mark, null, null, quote);
+    } catch (error) {
+      report(error);
+    }
   }
   async removeHighlight(file, mark) {
     const reader = await this.passageReader(file, mark);

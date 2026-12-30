@@ -1,6 +1,8 @@
 // Minimum Obsidian API surface for a disposable browser fixture.
 window.module = { exports: {} };
 class Component {
+  load() {}
+  unload() {}
   constructor() {
     this.cleanup = [];
   }
@@ -77,6 +79,7 @@ const emitter = {
 const vault = {
   ...emitter,
   getName: () => 'Sample',
+  getMarkdownFiles: () => files,
   getFileByPath: (path) => files.find((f) => f.path === path) ?? null,
   getAllFolders: () =>
     ['Clippings', 'Shelf/Clippings', 'Other'].map((path) => ({ path })),
@@ -144,8 +147,24 @@ class MarkdownView {
       this.file.basename +
       '</div><div class="metadata-container">Properties</div></div>';
     const lines = raw.split('\n');
+    const definitions = new Map(),
+      references = new Map();
+    const skip = new Set();
+    if (raw.includes('[^')) {
+      for (let i = 0; i < lines.length; i++) {
+        const match = /^\[\^([\w-]+)\]: (.*)$/.exec(lines[i]);
+        if (!match) continue;
+        skip.add(i);
+        const parts = [match[2]];
+        while (lines[i + 1]?.startsWith('    ')) {
+          skip.add(++i);
+          parts.push(lines[i].slice(4));
+        }
+        definitions.set(match[1], parts.join('\n'));
+      }
+    }
     for (let i = lines.indexOf('---', 1) + 1; i < lines.length; i++) {
-      if (!lines[i]) continue;
+      if (!lines[i] || skip.has(i)) continue;
       const block = sizer.appendChild(document.createElement('div'));
       block.dataset.lines = i;
       block.innerHTML =
@@ -153,12 +172,30 @@ class MarkdownView {
         lines[i]
           .replace(/==(.+?)==/g, '<mark>$1</mark>')
           .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-          .replace(/\[(.+?)\]\((.*?)\)/g, '<a href="$2">$1</a>') +
+          .replace(/\[(.+?)\]\((.*?)\)/g, '<a href="$2">$1</a>')
+          .replace(/\[\^([\w-]+)\]/g, (source, id) => {
+            if (!definitions.has(id)) return source;
+            if (!references.has(id)) references.set(id, references.size + 1);
+            const number = references.get(id);
+            return `<sup class="footnote-ref"><a class="footnote-link" data-footref="${id}" href="#fn-${number}-test">${number}</a></sup>`;
+          }) +
         '</p>';
       app.processSection(block, {
         sourcePath: this.file.path,
         getSectionInfo: () => ({ lineStart: i, lineEnd: i, text: raw }),
       });
+    }
+    if (references.size) {
+      const section = sizer.appendChild(document.createElement('section'));
+      section.className = 'footnotes';
+      section.innerHTML = '<hr><ol></ol>';
+      for (const [id, number] of references) {
+        const li = section.lastElementChild.appendChild(
+          document.createElement('li'),
+        );
+        li.id = li.dataset.footnoteId = 'fn-' + number + '-test';
+        li.textContent = definitions.get(id);
+      }
     }
     sizer.insertAdjacentHTML('beforeend', '<div class="mod-footer"></div>');
     this.previewMode.renderer.onResize();
@@ -242,6 +279,9 @@ const app = (window.app = {
   loadLocalStorage: () => ({}),
   saveLocalStorage() {},
   workspace: {
+    async openLinkText(...args) {
+      window.lastLink = args;
+    },
     ...emitter,
     activeLeaf: leaf,
     onLayoutReady: (f) => f(),
@@ -270,7 +310,10 @@ const app = (window.app = {
       if (target !== leaf) right.expand(target);
     },
   },
-  metadataCache: { getFirstLinkpathDest: () => null },
+  metadataCache: {
+    getFirstLinkpathDest: () => null,
+    fileToLinktext: (file) => file.basename,
+  },
 });
 class Plugin extends Component {
   app = app;
@@ -289,7 +332,9 @@ class Plugin extends Component {
   addCommand(c) {
     commands[c.id] = c;
   }
-  addRibbonIcon() {}
+  addRibbonIcon() {
+    return document.createElement('button');
+  }
   registerObsidianProtocolHandler(k, fn) {
     app.protocol = fn;
   }
@@ -311,6 +356,18 @@ window.require = (name) => ({
   ItemView,
   Component,
   MarkdownView,
+  MarkdownRenderer: {
+    async render(app, text, container, path) {
+      if (window.testRender) return window.testRender(text, container, path);
+      if (
+        text !== '**Read** [[The notebook#Quotes|my notes]]' ||
+        path !== file.path
+      )
+        throw Error('Unexpected render');
+      container.innerHTML =
+        '<p><strong>Read</strong> <a class="internal-link" data-href="The notebook#Quotes">my notes</a></p>';
+    },
+  },
   Platform,
   Keymap: {
     isModEvent: (e) =>
@@ -325,7 +382,8 @@ window.require = (name) => ({
           button.textContent = title;
           return this;
         },
-        setIcon() {
+        setIcon(name) {
+          button.dataset.icon = name;
           return this;
         },
         onClick(run) {
@@ -447,6 +505,11 @@ window.require = (name) => ({
     }
   },
   setTooltip: (el, label, options) => {
+    el.setAttribute('aria-label', label);
+    el.setAttribute('data-tooltip-classes', options.classes.join(' '));
+    el.setAttribute('data-tooltip-delay', options.delay);
+    el.setAttribute('data-tooltip-position', options.placement);
+    el.setAttribute('data-tooltip-gap', options.gap);
     el.testTooltip = { label, ...options };
   },
   setIcon: (el, i) => (el.innerHTML = '<svg data-i="' + i + '"></svg>'),

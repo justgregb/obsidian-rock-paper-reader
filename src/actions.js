@@ -1,3 +1,4 @@
+import { selectionMarks } from './highlights.js';
 import { report } from './ui.js';
 // A global single-letter binding can swallow editor input before Obsidian
 // even checks command availability. Register commands without default hotkeys.
@@ -50,7 +51,7 @@ function runAction(plugin, id, checking) {
     return false;
   if (id === 'highlight') {
     const selected = r.range();
-    if (!selected) return false;
+    if (!selected || selectionMarks(selected)?.length !== 0) return false;
     if (!checking) r.mark(selected, false).catch(report);
   } else if (id === 'archive') {
     if (!r.archiveButton || !r.tip.hidden) return false;

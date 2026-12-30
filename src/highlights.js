@@ -1,9 +1,9 @@
 import { bodyIndex } from './notes.js';
-import { notePassages } from './article.js';
+import { passageAt } from './article.js';
 // Native Reading view virtualizes the document. Resolve only the mounted
 // sections touched by the selection, using the current postprocessor context.
 const skip =
-  '.metadata-container,.mod-header,.mod-footer,.internal-embed,.markdown-embed,.footnote-ref,.footnote-backref,.collapse-indicator,.list-bullet,.math,button,svg,.rpr';
+  '.metadata-container,.mod-header,.mod-footer,.internal-embed,.markdown-embed,.footnotes,.footnote-ref,.footnote-backref,.collapse-indicator,.list-bullet,.math,button,svg,.rpr';
 const fail = () => {
   throw Error(
     'Could not match this passage safely. Try selecting plain text in one paragraph.',
@@ -27,7 +27,7 @@ function runs(root) {
 // the source is ambiguous. A link destination is never a text candidate.
 export function locate(source, texts) {
   const raw = source.replace(
-    /\]\((?:[^()\n]|\([^()\n]*\))*\)|\[\[[^\]\n|]+\||<[^<>\n]*>|%%[\s\S]*?%%/g,
+    /\]\((?:[^()\n]|\([^()\n]*\))*\)|\[\[[^\]\n|]+\||\[\^[^\]\n]+\]|<[^<>\n]*>|%%[\s\S]*?%%/g,
     (m) => '\0'.repeat(m.length),
   );
   let left = 0,
@@ -45,10 +45,12 @@ export function locate(source, texts) {
   }
   return starts;
 }
-function sectionFor(node, root, contexts, path, seen) {
+function sectionFor(node, root, contexts, path, seen, resolved) {
   let fallback;
   for (let at = node.parentElement; at && at !== root; at = at.parentElement) {
     if (seen.has(at)) return;
+    const entries = resolved?.get(at);
+    if (entries) return { at, entries };
     const ctx = contexts.get(at);
     if (ctx) {
       if (ctx.sourcePath !== path) fail();
@@ -116,6 +118,7 @@ export function planHighlight(
   contexts,
   path,
   remove = false,
+  resolved,
 ) {
   const changes = [],
     seen = new Set();
@@ -131,10 +134,15 @@ export function planHighlight(
       n.parentElement.closest(skip)
     )
       continue;
-    const section = sectionFor(n, root, contexts, path, seen);
+    const section = sectionFor(n, root, contexts, path, seen, resolved);
     if (!section) continue;
     seen.add(section.at);
-    for (const e of resolve(section, note)) {
+    let entries = section.entries;
+    if (!entries) {
+      entries = resolve(section, note);
+      resolved?.set(section.at, entries);
+    }
+    for (const e of entries) {
       const t = e.n;
       if (!range.intersectsNode(t)) continue;
       const from = Math.max(
@@ -184,15 +192,58 @@ export function planHighlight(
   return changes;
 }
 
-// Resolve the tapped fragment first, then use the same group as the sidebar.
-// Never choose a range by quote text alone, which may be repeated.
-export function selectedPassage(root, range, note, contexts, path) {
-  const [fragment] = planHighlight(root, range, note, contexts, path, true);
-  const passage = notePassages(note).find((mark) =>
-    mark.ranges.some(
-      (r) => r.start === fragment.start && r.end === fragment.end,
-    ),
-  );
-  if (!passage) fail();
-  return passage;
+// A drag may select only part of a mark, or cross several fragments of
+// the same highlight. Ignore boundary whitespace left by word selection.
+// [] means plain text. A mixed selection has no safe editing action.
+export function selectionMarks(range) {
+  const root = range.commonAncestorContainer;
+  const parent = root.nodeType === 3 ? root.parentElement : root;
+  const inside = parent.closest('mark');
+  if (inside) return [inside];
+  if (root.nodeType === 3 || !root.querySelector('mark')) return [];
+
+  const walker = root.ownerDocument.createTreeWalker(root, 4);
+  const marks = [];
+  let plain = false;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!range.intersectsNode(node) || node.parentElement.closest(skip))
+      continue;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : node.length;
+    if (!node.data.slice(start, end).trim()) continue;
+    const mark = node.parentElement.closest('mark');
+    if (!mark) plain = true;
+    else if (marks.at(-1) !== mark) marks.push(mark);
+    if (plain && marks.length) return null;
+  }
+  return marks;
+}
+
+// Resolve complete fragments by source offsets, never by quote text. Asking
+// for the first and last is enough because passage ranges are contiguous
+// in reading order, even when links or emphasis split them into marks.
+export function selectedPassage(root, marks, note, contexts, path) {
+  const range = root.ownerDocument.createRange();
+  // Both ends often share a paragraph. Limit reuse to this synchronous
+  // selection so a later render or sync edit cannot reuse stale offsets.
+  const resolved = marks.length > 1 ? new Map() : null;
+  function resolveMark(mark) {
+    range.selectNodeContents(mark);
+    const [fragment] = planHighlight(
+      root,
+      range,
+      note,
+      contexts,
+      path,
+      true,
+      resolved,
+    );
+    const passage = passageAt(note, fragment.start, fragment.end);
+    if (!passage) fail();
+    return passage;
+  }
+  const first = resolveMark(marks[0]);
+  if (marks.length > 1 && first !== resolveMark(marks.at(-1))) return null;
+  return first;
 }

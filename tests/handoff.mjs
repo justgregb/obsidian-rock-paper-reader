@@ -115,8 +115,57 @@ try {
       '> The same path and the same path.',
     ),
   );
-  await phone.locator('.rpr-reading mark').first().tap();
-  await phone.locator('.rpr-tip [aria-label="Remove highlight"]').tap();
+  await phone.evaluate(() => commands.article.callback());
+  const quote = phone.locator('.rpr-quote');
+  const press = async () =>
+    quote.dispatchEvent('pointerdown', {
+      pointerId: 7,
+      pointerType: 'touch',
+      isPrimary: true,
+      button: 0,
+      clientX: 60,
+      clientY: 100,
+    });
+  await press();
+  await quote.dispatchEvent('pointermove', {
+    pointerId: 7,
+    pointerType: 'touch',
+    clientX: 60,
+    clientY: 180,
+  });
+  await phone.waitForTimeout(550);
+  assert.equal(await phone.locator('.menu').count(), 0);
+  await press();
+  await phone.locator('.menu').waitFor();
+  await quote.dispatchEvent('contextmenu');
+  await quote.dispatchEvent('pointerup', {
+    pointerId: 7,
+    pointerType: 'touch',
+  });
+  await quote.dispatchEvent('click');
+  assert.equal(await phone.locator('.menu').count(), 1);
+  assert.ok(await quote.isVisible());
+  await phone.locator('.menu').getByText('Copy highlight').tap();
+  assert.equal(
+    await phone.evaluate(() => copied),
+    'The same path and the same path.',
+  );
+  await quote.tap();
+  await phone.waitForFunction(() => right.collapsed);
+  await phone.evaluate(() => commands.article.callback());
+  await press();
+  await quote.dispatchEvent('pointermove', {
+    pointerType: 'mouse',
+    pointerId: 1,
+  });
+  await phone.locator('.menu').getByText('Select text').tap();
+  await phone.waitForFunction(
+    () => getSelection().toString() === 'The same path and the same path.',
+  );
+  await phone.keyboard.press('Escape');
+  await press();
+  await phone.locator('.menu').getByText('Remove highlight').tap();
+  await phone.waitForFunction(() => !document.querySelector('.rpr-quote'));
   await phone.waitForFunction(() => !reader.body.querySelector('mark'));
   assert.ok(
     await phone.evaluate(() =>
@@ -143,6 +192,23 @@ try {
       document.querySelector('.rpr-subheader .rpr-byline')?.textContent ===
         'New Author' &&
       document.querySelector('.rpr-quote')?.textContent === 'Walking',
+  );
+  // A note synced while the menu is open must never lose a different mark.
+  await desktop.locator('.rpr-quote').click({ button: 'right' });
+  await desktop.evaluate(() =>
+    receive(notes.get(file).replace('==Walking==', '==Reading==')),
+  );
+  await desktop.waitForFunction(
+    () => document.querySelector('.rpr-quote')?.textContent === 'Reading',
+  );
+  await desktop.locator('.menu').getByText('Remove highlight').click();
+  await desktop.waitForFunction(() =>
+    notices.some((n) => n.includes('passage changed')),
+  );
+  assert.ok(
+    await desktop.evaluate(
+      () => notes.get(file).includes('==Reading==') && changes.length === 1,
+    ),
   );
   await desktop.evaluate(() =>
     receive(notes.get(file).replace('status: pending', 'status: done')),

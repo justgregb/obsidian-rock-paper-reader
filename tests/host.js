@@ -106,6 +106,17 @@ class MarkdownView {
     const blocks = () => [...page.querySelectorAll('[data-lines]')];
     this.previewMode = {
       containerEl: page,
+      renderer: {
+        previewEl: page,
+        addBottomPadding: true,
+        onResize() {
+          const height = this.addBottomPadding
+            ? Math.round(page.clientHeight / 2)
+            : 0;
+          page.querySelector('.markdown-preview-sizer').style.paddingBottom =
+            height + 'px';
+        },
+      },
       getScroll() {
         const b = blocks().find(
           (el) => el.getBoundingClientRect().bottom > y(),
@@ -150,6 +161,7 @@ class MarkdownView {
       });
     }
     sizer.insertAdjacentHTML('beforeend', '<div class="mod-footer"></div>');
+    this.previewMode.renderer.onResize();
   }
 }
 const views = new Map();
@@ -303,6 +315,38 @@ window.require = (name) => ({
   Keymap: {
     isModEvent: (e) =>
       e.metaKey || e.ctrlKey || e.button === 1 ? 'tab' : false,
+  },
+  Menu: class {
+    root = document.createElement('div');
+    addItem(build) {
+      const button = this.root.appendChild(document.createElement('button'));
+      build({
+        setTitle(title) {
+          button.textContent = title;
+          return this;
+        },
+        setIcon() {
+          return this;
+        },
+        onClick(run) {
+          button.onclick = () => {
+            this.root.remove();
+            run();
+          };
+        },
+        root: this.root,
+      });
+      return this;
+    }
+    addSeparator() {
+      return this;
+    }
+    showAtPosition() {
+      this.root.className = 'menu';
+      this.root.style.cssText =
+        'background:white;position:fixed;inset:0 auto auto 0;z-index:100;display:grid';
+      document.body.append(this.root);
+    }
   },
   Modal: class {
     open() {

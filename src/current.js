@@ -5,6 +5,7 @@ export function mountedMarks(reader, entries) {
   const header = session.map.header;
   const sections = new Map();
   const result = new Map();
+  let byText;
   for (const node of page.querySelectorAll('mark')) {
     if (
       node.closest('.internal-embed,.markdown-embed,.metadata-container,.rpr')
@@ -53,12 +54,25 @@ export function mountedMarks(reader, entries) {
     if (!expected?.mark.text.includes(text)) {
       // Existing previews may predate the postprocessor. Never guess when
       // two passages could be the same rendered text.
-      const candidates = section?.matches ?? entries;
-      const exact = candidates.filter((entry) => entry.mark.text === text);
-      const possible = exact.length
-        ? exact
-        : candidates.filter((entry) => entry.mark.text.includes(text));
-      match = possible.length === 1 ? possible[0] : null;
+      // Index unscoped previews once. A duplicate exact match stays ambiguous.
+      if (!section && !byText) {
+        byText = new Map();
+        for (const entry of entries) {
+          const key = entry.mark.text;
+          byText.set(key, byText.has(key) ? null : entry);
+        }
+      }
+      if (!section && byText.has(text)) match = byText.get(text);
+      else {
+        let exact, partial;
+        for (const entry of section?.matches ?? entries) {
+          const candidate = entry.mark.text;
+          if (candidate === text) exact = exact === undefined ? entry : null;
+          else if (candidate.includes(text))
+            partial = partial === undefined ? entry : null;
+        }
+        match = exact === undefined ? partial : exact;
+      }
     }
     if (match) result.set(node, match);
   }

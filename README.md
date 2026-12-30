@@ -35,7 +35,9 @@ Run **Rock Paper Reader: Show Queue** from the command palette and pick an artic
 
 For an archived clipping, open the note and run **Read Current Note**.
 
-Select a passage and choose the highlighter. Tap a highlight to remove it or copy it with its source. Run **Show Article** to see your highlights in the sidebar, jump to a passage or copy them all with one citation.
+Select a passage and choose the highlighter. Tap a highlight to remove it or copy it with its source.
+
+Run **Show Article** to see your highlights in the sidebar. Tap a quote to jump to it. Right-click or long-press it to copy it with or without a source, select the text or remove the highlight. If you have several highlights, use the copy button beside **Highlights** to copy them all with one citation.
 
 | In Reading view | Action |
 | --- | --- |

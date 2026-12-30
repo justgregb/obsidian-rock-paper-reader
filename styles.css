@@ -19,7 +19,7 @@
   height: 100%;
   width: 100%;
   background: transparent;
-  color: var(--nav-item-color, var(--text-normal));
+  color: var(--text-normal);
   font-size: var(--nav-item-size, var(--font-ui-small, 13px));
   line-height: 1.45;
 }
@@ -117,6 +117,12 @@
   font-size: 0.92em;
 }
 /* Only the native preview of an active clipping gets these additions. */
+.markdown-preview-view.rpr-reading {
+  padding-bottom: max(
+    1em,
+    var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+  );
+}
 .rpr-reading > .markdown-preview-sizer > .mod-header .metadata-container,
 .rpr-reading > .markdown-preview-sizer > .metadata-container {
   display: none;
@@ -136,12 +142,17 @@
 .rpr-reading mark {
   cursor: pointer;
 }
-.rpr .rpr-results {
+.rpr .rpr-results,
+.rpr-list .rpr-article {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  /* Keep the same line breaks when a split pane starts scrolling. */
+  scrollbar-gutter: stable;
+}
+.rpr .rpr-results {
   padding: 0 calc(var(--rpr-inset) - var(--rpr-row-pad))
     calc(20px + env(safe-area-inset-bottom, 0px));
   user-select: none;
@@ -158,6 +169,11 @@
   background: var(--rpr-tint);
   color: var(--rpr-accent);
 }
+.rpr .rpr-row-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
 .rpr .rpr-row strong,
 .rpr .rpr-author {
   display: block;
@@ -166,6 +182,8 @@
   text-overflow: ellipsis;
 }
 .rpr .rpr-row strong {
+  min-width: 0;
+  color: inherit;
   font-weight: 550;
   letter-spacing: -0.01em;
 }
@@ -194,6 +212,8 @@
   flex: 1;
 }
 .rpr .rpr-finished {
+  width: 1.05em;
+  height: 1.05em;
   color: var(--rpr-accent);
 }
 .rpr .rpr-empty {
@@ -298,8 +318,7 @@
   min-width: 40px;
 }
 .is-mobile .rpr-finish button.rpr-btn,
-.is-mobile .rpr .rpr-tip button.rpr-btn,
-.is-mobile .rpr-list .rpr-actions button.rpr-btn {
+.is-mobile .rpr .rpr-tip button.rpr-btn {
   min-width: 44px;
   min-height: 44px;
   touch-action: manipulation;
@@ -310,14 +329,8 @@
   font-size: var(--font-text-size);
 }
 .rpr-list .rpr-article {
-  flex: 1;
-  min-height: 0;
   container-type: inline-size;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding: 4px var(--rpr-inset) calc(20px + env(safe-area-inset-bottom, 0px));
-  color: var(--text-normal);
+  padding: 4px var(--rpr-inset) calc(12px + env(safe-area-inset-bottom, 0px));
   overflow-wrap: anywhere;
   line-height: 1.5;
   -webkit-user-select: text;
@@ -444,51 +457,52 @@
     margin-top: 0;
   }
 }
+.rpr-list .rpr-passage {
+  padding-block: 4px;
+}
 .rpr-list .rpr-passage + .rpr-passage {
-  padding-top: 10px;
   border-top: 1px solid var(--rpr-edge);
 }
 .rpr-list .rpr-quote {
   font: 1em/1.55 var(--font-text);
   white-space: pre-wrap;
-  cursor: text;
+  cursor: pointer;
+  margin-inline: -6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-s);
   -webkit-user-select: text;
   user-select: text;
 }
-.rpr-list .rpr-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin: 2px -7px 8px;
-  user-select: none;
-  -webkit-user-select: none;
+.rpr-list .rpr-quote:focus-visible {
+  outline: 2px solid var(--rpr-accent);
+  outline-offset: -2px;
 }
-.is-mobile .rpr-list .rpr-actions {
-  margin-inline: -12px;
-}
-
-/* Keep the action row in flow so revealing it never shifts the next quote. */
-@media (hover: hover) and (pointer: fine) {
-  body:not(.is-mobile)
-    .rpr-list
-    .rpr-passage:not(:hover):not(:focus-within)
-    > .rpr-actions {
-    opacity: 0;
-    pointer-events: none;
+@media (hover: hover) {
+  .rpr-list .rpr-quote:hover {
+    background: var(--rpr-tint);
   }
 }
-
+.rpr-list .rpr-passage[aria-current='location'] .rpr-quote,
+.rpr-list .rpr-quote:active {
+  background: color-mix(in srgb, var(--rpr-accent) 10%, transparent);
+}
+.is-mobile .rpr-list .rpr-quote {
+  min-height: 44px;
+  padding-block: max(5px, calc(22px - 0.775em));
+}
+.is-mobile .rpr-list .rpr-quote:not(.rpr-selecting) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.rpr-list .rpr-quote.rpr-selecting {
+  cursor: text;
+}
 .rpr-list .rpr-highlights .rpr-icon-btn {
   margin-inline: auto -7px;
 }
 .is-mobile .rpr-list .rpr-highlights .rpr-icon-btn {
   margin-inline-end: -12px;
-}
-.rpr-list .rpr-passage[aria-current='location'] .rpr-quote {
-  --rpr-current: color-mix(in srgb, var(--text-accent) 8%, transparent);
-  background: var(--rpr-current);
-  box-shadow: 0 0 0 4px var(--rpr-current);
-  border-radius: var(--radius-s);
 }
 .rpr-undo {
   display: flex;

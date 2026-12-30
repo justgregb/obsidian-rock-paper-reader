@@ -84,6 +84,22 @@ export class ReadingSession extends Component {
       returning && this.page.clientHeight ? this.page.scrollTop : null;
     root.classList.add('rpr-reader-host');
     this.page.classList.add('rpr-reading');
+    // Reading view writes half a viewport of inline padding on every resize.
+    // Opt out only while this clipping owns the native preview.
+    const renderer = this.preview.renderer;
+    if (
+      renderer?.previewEl === this.page &&
+      renderer.addBottomPadding === true &&
+      typeof renderer.onResize === 'function'
+    ) {
+      renderer.addBottomPadding = false;
+      this.register(() => {
+        renderer.addBottomPadding = true;
+        if (renderer.previewEl === this.page && this.page.isConnected)
+          renderer.onResize();
+      });
+      renderer.onResize();
+    }
     this.contentEl = el(root, 'div', 'rpr rpr-tools');
     this.tip = el(this.contentEl, 'div', 'rpr-tip');
     this.tip.hidden = true;
@@ -771,8 +787,7 @@ export class ReadingSession extends Component {
     if (
       !this.valid() ||
       s.busy ||
-      !r ||
-      !this.body.contains(r.commonAncestorContainer)
+      (!passage && (!r || !this.body.contains(r.commonAncestorContainer)))
     )
       return;
     s.busy = true;

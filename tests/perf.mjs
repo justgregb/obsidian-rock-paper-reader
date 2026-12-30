@@ -263,6 +263,19 @@ try {
       )
         throw Error('Progress not restored');
     });
+    const queuePane = plugin.list();
+    let counts = 0,
+      selections = 0;
+    const count = queuePane.updateCount.bind(queuePane);
+    const select = queuePane.selectCurrent.bind(queuePane);
+    queuePane.updateCount = () => {
+      counts++;
+      count();
+    };
+    queuePane.selectCurrent = (...args) => {
+      selections++;
+      select(...args);
+    };
     await run('burst', async () => {
       const clips = [
         addFile('Last', '2025-01-03'),
@@ -279,6 +292,7 @@ try {
       )
         throw Error('Incorrect order after burst');
     });
+    Object.assign(metrics.burst, { counts, selections });
     // Exercise both panels together. A warm Archive only needs to read its
     // successor. Undo already has the verified pre-archive note in memory.
     await plugin.configure({ sync: true });
@@ -357,6 +371,60 @@ try {
     if (reader.session.row.progress?.percent !== 100)
       throw Error('Scroll failed to finish article');
     await runScroll('reread');
+    await commands.article.callback();
+    notes.set(
+      next,
+      notes
+        .get(next)
+        .replace('Walking', '==Walking==')
+        .replace('Along the shore 1 ', '==Along the shore 1== '),
+    );
+    next.stat.mtime++;
+    events.modify.forEach((cb) => cb(next));
+    await plugin.reload(false);
+    const details = pane.details;
+    const first = pane.entries[0].quote;
+    await run('quoteJump', async () => {
+      for (let i = 0; i < 5; i++) await pane.jump(next, pane.marks[i % 2]);
+    });
+    await run('quoteEdit', async () => {
+      await pane.removeHighlight(next, pane.marks[1]);
+      await plugin.reload(false);
+    });
+    if (pane.marks.length !== 1 || !notes.get(next).includes('==Walking=='))
+      throw Error('Wrong passage removed');
+    metrics.quoteEdit.replacements =
+      Number(details !== pane.details) +
+      Number(first !== pane.entries[0].quote);
+    // Inserting before an existing quote changes its index and source range.
+    const reloaded = async (raw) => {
+      notes.set(next, raw);
+      next.stat.mtime++;
+      events.modify.forEach((cb) => cb(next));
+      await plugin.reload(false);
+    };
+    await reloaded(
+      notes.get(next).replace('==Walking==', '==Before== and ==Walking=='),
+    );
+    if (pane.entries[1]?.quote.firstElementChild.dataset.index !== '1')
+      throw Error('Stale action index');
+    metrics.quoteEdit.replacements += Number(pane.entries[1].quote !== first);
+    await pane.removeHighlight(next, pane.marks[0]);
+    await plugin.reload(false);
+    if (pane.entries[0]?.quote.firstElementChild.dataset.index !== '0')
+      throw Error('Stale suffix index');
+    metrics.quoteEdit.replacements += Number(pane.entries[0].quote !== first);
+    await pane.removeHighlight(next, pane.marks[0]);
+    await plugin.reload(false);
+    if (
+      pane.entries.length ||
+      reader.passages ||
+      notes.get(next).includes('==Walking==')
+    )
+      throw Error('Stale highlight or tracker');
+    await reloaded(notes.get(next).replace('Walking', '==Walking=='));
+    if (!reader.passages || pane.entries.length !== 1)
+      throw Error('Missing tracker after first highlight');
     return metrics;
   });
   console.table(metrics);
@@ -424,6 +492,13 @@ try {
     assert.equal(metrics.remove.reads, 0);
     assert.equal(metrics.remove.walks, 0);
     assert.equal(metrics.remove.visits, 0);
+    assert.equal(metrics.burst.counts, 1);
+    assert.equal(metrics.burst.selections, 1);
+    assert.equal(metrics.quoteJump.requests, 0);
+    assert.equal(metrics.quoteJump.writes, 0);
+    assert.equal(metrics.quoteEdit.replacements, 0);
+    assert.equal(metrics.quoteEdit.reads, 0);
+    assert.equal(metrics.quoteEdit.writes, 1);
     assert.equal(metrics.burst.reads, 3);
     assert.equal(metrics.burst.visits, 3);
     assert.equal(metrics.burst.walks, 0);

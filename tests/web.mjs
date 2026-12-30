@@ -174,6 +174,22 @@ try {
     '.rpr-row strong',
     '.rpr-author',
   ]);
+  // Themes often give navigation items the same muted colour as bylines.
+  await page.locator('.rpr-results').evaluate((list) => {
+    const pane = list.parentElement;
+    pane.style.setProperty('--nav-item-color', 'var(--text-muted)');
+    pane.style.setProperty('--text-normal', '#333');
+    pane.style.setProperty('--text-muted', '#777');
+    const color = (selector) =>
+      getComputedStyle(list.querySelector(selector)).color;
+    if (
+      color('strong') !== 'rgb(51, 51, 51)' ||
+      color('.rpr-author') !== 'rgb(119, 119, 119)'
+    )
+      throw Error('Queue titles must use normal text and keep bylines muted');
+    for (const key of ['--nav-item-color', '--text-normal', '--text-muted'])
+      pane.style.removeProperty(key);
+  });
   await showPane('Article');
   assert.equal(
     await page.locator('.rpr-list:visible .rpr-toolbar').textContent(),
@@ -203,6 +219,12 @@ try {
   await page.screenshot({ path: '.build/queue.png' });
   await page.locator('.rpr-row').first().click();
   await page.waitForSelector('.rpr-reading');
+  const previewPadding = () =>
+    page.locator('.markdown-preview-sizer').evaluate((sizer) => {
+      leaf.view.previewMode.renderer.onResize();
+      return parseFloat(getComputedStyle(sizer).paddingBottom);
+    });
+  assert.equal(await previewPadding(), 0);
   assert.equal(await page.locator('.rpr-list:visible').count(), 1);
   assert.equal(await page.locator('.rpr-main .rpr-list,aside').count(), 0);
   assert.ok(
@@ -264,6 +286,7 @@ try {
     leaf.view.mode = 'source';
     await plugin.syncView();
   });
+  assert.equal(await previewPadding(), 380);
   assert.equal(
     await page
       .locator(
@@ -575,27 +598,17 @@ try {
   assert.equal(await archiveAction.count(), 1);
   assert.equal(await page.locator('.rpr-footer button').count(), 2);
   const sidebarQuote = page.locator('.rpr-quote').first();
-  const actionVisibility = () =>
-    page
-      .locator('.rpr-actions')
-      .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).opacity));
-  await page.mouse.move(5, 5);
-  assert.deepEqual(await actionVisibility(), ['1']);
-  assert.ok(
-    await page
-      .locator('.rpr-actions button')
-      .first()
-      .evaluate((b) => b.offsetHeight >= 40),
-  );
+  assert.equal(await page.locator('.rpr-actions').count(), 0);
+  assert.ok((await sidebarQuote.boundingBox()).height >= 44);
   await sidebarQuote.waitFor();
   assert.equal(
     await sidebarQuote.textContent(),
     'The same path and the same path.',
   );
-  await page
-    .locator('.rpr-actions [aria-label="Copy with source"]')
-    .first()
-    .click();
+  const menuItem = (name) =>
+    page.locator('.menu').getByRole('button', { name, exact: true });
+  await sidebarQuote.click({ button: 'right' });
+  await menuItem('Copy with source').click();
   assert.ok(
     await page.evaluate(
       () =>
@@ -606,11 +619,7 @@ try {
   await page
     .locator('.rpr-list:visible')
     .screenshot({ path: '.build/phone-details.png' });
-  await sidebarQuote.hover();
-  await page
-    .locator('.rpr-actions [aria-label="Show in article"]')
-    .first()
-    .click();
+  await sidebarQuote.click();
   await page.waitForSelector('.rpr-list:visible', { state: 'hidden' });
   await page.evaluate(() => reader.flush());
 
@@ -681,6 +690,29 @@ try {
         reader.page.scrollHeight - 2,
   );
   assert.equal(await page.locator('.rpr-row .rpr-finished').count(), 1);
+  await showPane('Queue');
+  await page.locator('.rpr-finished').evaluate((tick) => {
+    const list = plugin.list();
+    const node = list.nodes.get(file);
+    const { row, title, button } = node;
+    for (const text of ['Short', 'A long title '.repeat(15)]) {
+      list.updateRow(node, { ...row, title: text });
+      const t = title.getBoundingClientRect();
+      const c = tick.getBoundingClientRect();
+      if (
+        !c.width ||
+        Math.abs(c.left - t.right - 5) > 1 ||
+        Math.abs(c.top + c.height / 2 - t.top - t.height / 2) > 1 ||
+        c.right > button.getBoundingClientRect().right ||
+        button.scrollWidth > button.clientWidth
+      )
+        throw Error('Finished checkmark must stay next to the title');
+    }
+    list.updateRow(node, { ...row, progress: null });
+    if (button.querySelector('.rpr-finished') || !node.time.textContent)
+      throw Error('Resetting progress should restore reading time');
+    list.updateRow(node, row);
+  });
   assert.equal(await bar(), '');
   assert.equal(await timeLabel.textContent(), '6 min read');
   assert.equal(await page.locator('.rpr-percent').count(), 0);
@@ -806,52 +838,43 @@ try {
   assert.ok(allQuotes.includes('\n\n> Along the shore 40'));
   assert.equal(allQuotes.split('example.org/books').length, 2);
   assert.equal(allQuotes.split('Alex Rivers').length, 2);
-  // A mouse reveals just its own passage. The second quote must stay put.
+  // The text itself is the target. Hover and focus must not change its layout.
   const secondQuote = page.locator('.rpr-quote').nth(1);
-  await page.mouse.move(5, 5);
-  assert.ok(
-    await page.evaluate(
-      () => matchMedia('(hover: hover) and (pointer: fine)').matches,
-    ),
-  );
-  assert.deepEqual(await actionVisibility(), ['0', '0']);
   const beforeHover = await secondQuote.boundingBox();
   await sidebarQuote.hover();
-  assert.deepEqual(await actionVisibility(), ['1', '0']);
-  await page.locator('.rpr-actions button').first().hover();
-  assert.deepEqual(await actionVisibility(), ['1', '0']);
+  assert.equal(await page.locator('.rpr-passage button').count(), 0);
   assert.deepEqual(await secondQuote.boundingBox(), beforeHover);
-  await secondQuote.hover();
-  assert.deepEqual(await actionVisibility(), ['0', '1']);
-  await page.mouse.move(5, 5);
-  assert.deepEqual(await actionVisibility(), ['0', '0']);
-  await copyAll.focus();
-  // macOS WebKit may require Option-Tab to include buttons.
-  await page.keyboard.press('Tab');
-  if (
-    !(await page
-      .locator('.rpr-actions button')
-      .first()
-      .evaluate((b) => b === document.activeElement))
-  ) {
-    await copyAll.focus();
-    await page.keyboard.press('Alt+Tab');
-  }
+  await secondQuote.click({ button: 'right' });
+  assert.deepEqual(await page.locator('.menu button').allTextContents(), [
+    'Copy highlight',
+    'Copy with source',
+    'Select text',
+    'Remove highlight',
+  ]);
+  await menuItem('Copy highlight').click();
   assert.equal(
-    await page.evaluate(() =>
-      document.activeElement?.getAttribute('aria-label'),
-    ),
-    'Show in article',
+    await page.evaluate(() => copied),
+    await secondQuote.textContent(),
   );
-  assert.deepEqual(await actionVisibility(), ['1', '0']);
+  await sidebarQuote.focus();
+  await page.keyboard.press('Shift+F10');
+  await menuItem('Select text').click();
+  await page.waitForFunction(
+    () =>
+      getSelection().toString() ===
+      document.querySelector('.rpr-quote').textContent,
+  );
+  const selectedAt = await page.evaluate(() => reader.page.scrollTop);
+  await sidebarQuote.evaluate((q) => q.click());
+  assert.equal(await page.evaluate(() => reader.page.scrollTop), selectedAt);
+  await page.keyboard.press('Escape');
   await copyAll.focus();
-  assert.deepEqual(await actionVisibility(), ['0', '0']);
   for (const width of [210, 280, 310, 400]) {
     await page
       .locator('.rpr-list:visible')
       .evaluate((node, w) => (node.style.flexBasis = w + 'px'), width);
     await sidebarQuote.hover();
-    await checkActions('.rpr-actions');
+    assert.equal(await sidebarQuote.getAttribute('role'), 'button');
     const positions = await page
       .locator('.rpr-data dt')
       .evaluateAll((nodes) =>
@@ -867,8 +890,7 @@ try {
       '.rpr-credit .rpr-byline',
       '.rpr-name',
       '.rpr-data dt',
-      '.rpr-quote',
-      '.rpr-actions .rpr-icon',
+      '.rpr-passage',
     ]);
     assert.ok(
       await page
@@ -892,11 +914,8 @@ try {
     await page.evaluate(() => getSelection().toString()),
     await sidebarQuote.textContent(),
   );
-  await sidebarQuote.hover();
-  await page
-    .locator('.rpr-actions [aria-label="Show in article"]')
-    .first()
-    .click();
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await sidebarQuote.click();
   await page.waitForFunction(() => reader.page.scrollTop > 1000);
   const currentPassage = page.locator(
     '.rpr-passage[aria-current="location"] .rpr-quote',
@@ -1038,6 +1057,7 @@ try {
     'writeText',
     'writeText',
     'writeText',
+    'writeText',
   ]);
   // Delete only disposable in-memory files and exercise both entry points.
   const sandbox = await browser.newPage({
@@ -1051,6 +1071,32 @@ try {
     plugin.local.positions = { [file.path]: { percent: 5 } };
   });
   const secondaryHeader = sandbox.locator('.rpr-subheader');
+  // Cross the vertical overflow threshold in both directions. Neither
+  // the metadata nor the action buttons should shift or rewrap.
+  await sandbox.locator('.rpr-article').evaluate((panel) => {
+    const pane = panel.parentElement;
+    const geometry = () =>
+      [
+        ...panel.querySelectorAll('.rpr-name, .rpr-fact, .rpr-finish button'),
+      ].map((el) => [
+        el.offsetLeft,
+        el.offsetTop,
+        el.offsetWidth,
+        el.offsetHeight,
+      ]);
+    const before = geometry();
+    if (before.length < 3 || panel.scrollHeight > panel.clientHeight)
+      throw Error('Expected article details to fit');
+    pane.style.maxHeight = '100px';
+    if (
+      panel.scrollHeight <= panel.clientHeight ||
+      JSON.stringify(geometry()) !== JSON.stringify(before)
+    )
+      throw Error('Article shifted when the scrollbar appeared');
+    pane.style.removeProperty('max-height');
+    if (JSON.stringify(geometry()) !== JSON.stringify(before))
+      throw Error('Article shifted after expanding');
+  });
   const secondaryTime = secondaryHeader.locator('.rpr-read-time');
   await sandbox.evaluate(() => plugin.configure({ sync: false }));
   assert.equal(await secondaryTime.textContent(), '6 min left');

@@ -294,6 +294,10 @@ export default class RockPaperReader extends Plugin {
         if (!mount) list?.paintChange(file, index);
       }
       if (mount) list?.paintList();
+      else if (list && changed.size) {
+        list.updateCount();
+        list.selectCurrent();
+      }
     } else {
       this.rows = queue(library.items(this.cfg, this.local), this.cfg);
       list?.paintList();

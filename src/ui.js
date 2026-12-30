@@ -45,6 +45,12 @@ export function finishButtons(group, archive, remove) {
   return primary;
 }
 
+export function copyHighlight(win, app, row, text, withSource = true) {
+  return win.navigator.clipboard.writeText(
+    withSource ? quotation(row, text, app.vault.getName()) : text,
+  );
+}
+
 // Keep success feedback on the control that wrote to the clipboard.
 export function copyButton(parent, app, row, text, beforeCopy) {
   const name = Array.isArray(text)
@@ -54,9 +60,7 @@ export function copyButton(parent, app, row, text, beforeCopy) {
   let timer;
   const control = button(parent, 'copy', name, async () => {
     beforeCopy?.();
-    await win.navigator.clipboard.writeText(
-      quotation(row, text, app.vault.getName()),
-    );
+    await copyHighlight(win, app, row, text);
     if (!control.isConnected) return;
     win.clearTimeout(timer);
     const glyph = control.firstElementChild;

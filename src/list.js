@@ -2,7 +2,8 @@ import { ItemView, Keymap, Platform, setIcon } from 'obsidian';
 import { queueTime, canArchive } from './notes.js';
 import { followPassages, mountedMarks } from './current.js';
 import { notePassages, displayDate } from './article.js';
-import { el, button, copyButton, sourceLink, finishButtons } from './ui.js';
+import { bindQuotes } from './quote-actions.js';
+import { el, copyButton, sourceLink, finishButtons } from './ui.js';
 
 // Keep the original queue ID to preserve existing workspace layouts.
 export const LIST = 'rock-paper-reader-list';
@@ -75,7 +76,8 @@ export class QueueView extends ReaderPane {
     const button = this.doc.createElement('button');
     button.className = 'rpr-row';
     button.setAttribute('aria-current', 'false');
-    const title = el(button, 'strong', '');
+    const heading = el(button, 'span', 'rpr-row-heading');
+    const title = el(heading, 'strong', '');
     const meta = el(button, 'span', 'rpr-meta');
     const author = el(meta, 'span', 'rpr-author');
     const time = el(meta, 'span', 'rpr-time');
@@ -109,15 +111,17 @@ export class QueueView extends ReaderPane {
       button.style.setProperty('--rpr-progress', percent + '%');
     else button.style.removeProperty('--rpr-progress');
     const label = queueTime(row, remember);
-    if (!label) {
-      if (!time.firstElementChild) {
-        time.replaceChildren();
-        const tick = el(time, 'span', 'rpr-icon rpr-finished');
-        tick.setAttribute('role', 'img');
-        tick.setAttribute('aria-label', 'Finished');
-        setIcon(tick, 'check');
-      }
-    } else if (time.textContent !== label) time.textContent = label;
+    if (time.textContent !== label) time.textContent = label;
+    if (!label && !node.tick) {
+      const tick = el(title.parentElement, 'span', 'rpr-icon rpr-finished');
+      tick.setAttribute('role', 'img');
+      tick.setAttribute('aria-label', 'Finished');
+      setIcon(tick, 'check');
+      node.tick = tick;
+    } else if (label && node.tick) {
+      node.tick.remove();
+      node.tick = null;
+    }
   }
   updateVisibleRow(row) {
     const node = this.nodes?.get(row.file);
@@ -140,7 +144,6 @@ export class QueueView extends ReaderPane {
   }
   paintChange(file, index) {
     if (!this.nodes || this.disposed) return;
-    this.updateCount();
     if (index < 0) {
       this.nodes.get(file)?.button.remove();
       this.nodes.delete(file);
@@ -149,7 +152,6 @@ export class QueueView extends ReaderPane {
       const next = this.nodes.get(rows[index + 1]?.file);
       this.placeRow(rows[index], next?.button ?? null);
     }
-    this.selectCurrent();
   }
   updateCount() {
     const rows = this.p.rows,
@@ -201,6 +203,7 @@ export class ArticleView extends ReaderPane {
     this.heading = head;
     this.panel = el(root, 'div', 'rpr-article');
     this.panel.tabIndex = 0;
+    bindQuotes(this);
     this.updateArticle();
   }
   async onClose() {
@@ -208,21 +211,20 @@ export class ArticleView extends ReaderPane {
     await super.onClose();
   }
   clearTracking() {
+    this.jumpToken = null;
     this.stopTracking?.();
     this.stopTracking = null;
     this.trackedReader = null;
     this.entries = [];
+    this.highlightList = null;
   }
   track(reader) {
+    if (!this.entries?.length) reader = null;
     if (this.trackedReader === reader) return;
     this.stopTracking?.();
     this.stopTracking = null;
     this.trackedReader = reader;
-    if (
-      this.entries?.length &&
-      reader?.valid() &&
-      reader.view.file === this.articleFile
-    )
+    if (reader?.valid() && reader.view.file === this.articleFile)
       this.stopTracking = followPassages(reader, this.entries, this.panel);
   }
   acceptSave(record, sameBody) {
@@ -298,8 +300,9 @@ export class ArticleView extends ReaderPane {
         };
         // Progress-only saves must not interrupt selecting a quote or scrolling.
         const key = JSON.stringify(info);
-        if (!bodyChanged && key === this.articleKey) {
+        if (key === this.articleKey) {
           this.updateArchive(row);
+          if (bodyChanged) this.updateHighlights(row, this.marks);
           return;
         }
         this.articleKey = key;
@@ -351,8 +354,50 @@ export class ArticleView extends ReaderPane {
       for (const tag of tags) el(group, 'span', '', tag);
     }
     this.updateArchive(row);
-    if (marks.length) {
-      const heading = el(frag, 'div', 'rpr-highlights', 'Highlights');
+    this.clearTracking();
+    this.highlightList = el(frag, 'div', 'rpr-passages');
+    this.updateHighlights(row, marks);
+    const y = panel.scrollTop;
+    this.heading.hidden = true;
+    panel.replaceChildren(frag);
+    panel.scrollTop = y;
+  }
+  updateHighlights(row, marks) {
+    const list = this.highlightList;
+    const previous = this.entries;
+    if (!marks.length && !previous.length) return;
+    this.jumpToken = null;
+    // A single edit can shift every following source offset. Retain the
+    // unchanged prefix and suffix, including focus and text selections.
+    let start = 0,
+      end = previous.length,
+      nextEnd = marks.length;
+    while (
+      start < end &&
+      start < nextEnd &&
+      previous[start].mark.text === marks[start].text
+    )
+      start++;
+    while (
+      end > start &&
+      nextEnd > start &&
+      previous[end - 1].mark.text === marks[nextEnd - 1].text
+    ) {
+      end--;
+      nextEnd--;
+    }
+    const changed = end !== start || nextEnd !== start;
+    if (changed) {
+      if (previous.length) list.firstElementChild.remove();
+      for (let i = start; i < end; i++) previous[i].quote.remove();
+      if (!marks.length) {
+        this.track(null);
+        previous.length = 0;
+        return;
+      }
+      const heading = this.doc.createElement('div');
+      heading.className = 'rpr-highlights';
+      heading.textContent = 'Highlights';
       el(heading, 'span', 'rpr-count', String(marks.length));
       if (marks.length > 1)
         copyButton(
@@ -361,23 +406,27 @@ export class ArticleView extends ReaderPane {
           row,
           marks.map((mark) => mark.text),
         );
+      list.prepend(heading);
+      const fragment = this.doc.createDocumentFragment();
+      const added = marks.slice(start, nextEnd).map((mark) => {
+        const quote = el(fragment, 'div', 'rpr-passage');
+        const text = el(quote, 'div', 'rpr-quote', mark.text);
+        text.tabIndex = 0;
+        text.setAttribute('role', 'button');
+        text.setAttribute('aria-haspopup', 'menu');
+        text.setAttribute('aria-keyshortcuts', 'Shift+F10');
+        return { quote, mark, row };
+      });
+      list.insertBefore(fragment, previous[end]?.quote ?? null);
+      previous.splice(start, end - start, ...added);
     }
-    this.clearTracking();
-    for (const mark of marks) {
-      const quote = el(frag, 'div', 'rpr-passage');
-      this.entries.push({ quote, mark });
-      el(quote, 'div', 'rpr-quote', mark.text);
-      const actions = el(quote, 'div', 'rpr-actions');
-      button(actions, 'locate', 'Show in article', () =>
-        this.jump(row.file, mark),
-      );
-      copyButton(actions, this.app, row, mark.text);
-    }
-    const y = panel.scrollTop;
-    this.heading.hidden = true;
-    panel.replaceChildren(frag);
-    panel.scrollTop = y;
-    this.track(this.p.reader);
+    previous.forEach((entry, i) => {
+      entry.mark = marks[i];
+      if (changed && i >= start)
+        entry.quote.firstElementChild.dataset.index = String(i);
+    });
+    if (this.stopTracking) this.p.reader?.passages?.invalidate();
+    else this.track(this.p.reader);
   }
   updateArchive(row = this.p.library.rows.get(this.articleFile)?.row) {
     if (!this.details || !row || this.articleFile !== row.file) return;
@@ -413,26 +462,30 @@ export class ArticleView extends ReaderPane {
     const reader = this.p.reader;
     if (reader?.valid() && reader.view.file === file) return reader;
   }
-  async jump(file, mark) {
-    const r = await this.readerFor(file);
-    if (!r) return;
-    const { note } = await this.p.library.read(file, this.p.cfg);
-    if (!r.valid() || r !== this.p.reader) return;
+  async passageReader(file, mark) {
+    const reader = await this.readerFor(file);
+    if (!reader) return;
+    const library = this.p.library;
+    // An invalidation also catches same-size edits with identical timestamps.
     if (
-      !note ||
-      note.body !== this.body ||
-      !this.marks.some(
-        (m) =>
-          m.line === mark.line &&
-          m.ordinal === mark.ordinal &&
-          m.text === mark.text,
-      )
+      !this.marks?.includes(mark) ||
+      this.body !== reader.session.note.body ||
+      reader.stamp !== library.stamp(file) ||
+      library.rows.get(file)?.row !== reader.session.row
     ) {
-      this.articleStamp = null;
-      this.updateArticle();
+      this.p.refreshViews(false);
       throw Error('This passage changed. Choose a highlight again.');
     }
-    const line = note.header + mark.line;
+    return reader;
+  }
+  async removeHighlight(file, mark) {
+    const reader = await this.passageReader(file, mark);
+    if (reader?.valid()) await reader.mark(null, mark);
+  }
+  async jump(file, mark) {
+    const r = await this.passageReader(file, mark);
+    if (!r?.valid()) return;
+    const line = r.session.map.header + mark.line;
     this.p.focusArticle();
     this.closeDrawer();
     r.interact();
@@ -442,12 +495,13 @@ export class ArticleView extends ReaderPane {
     const token = (this.jumpToken = {});
     const locate = (attempt) => {
       if (token !== this.jumpToken || this.disposed || !r.valid()) return;
-      const target = [
-        ...(r.passages?.marks() ?? mountedMarks(r, this.entries)),
-      ].find(
-        ([, entry]) =>
-          entry.mark.line === mark.line && entry.mark.ordinal === mark.ordinal,
-      )?.[0];
+      const mounted = r.passages?.marks() ?? mountedMarks(r, this.entries);
+      let target;
+      for (const [node, entry] of mounted) {
+        if (entry.mark !== mark) continue;
+        target = node;
+        break;
+      }
       if (!target) {
         if (attempt < 5) r.win.setTimeout(() => locate(attempt + 1), 65);
         return;

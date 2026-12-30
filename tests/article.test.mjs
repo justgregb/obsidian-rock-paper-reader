@@ -148,3 +148,42 @@ test('progress saves reuse lines and passage offsets, edits replace both', async
   assert.notEqual(lineMap(edited).lines, before.lines);
   assert.equal(notePassages(edited)[0].text, 'other');
 });
+
+test('previews without section data index exact matches once and reject ambiguous fragments', async () => {
+  const { mountedMarks } = await import('../src/current.js');
+  let visits = 0;
+  const entries = Array.from({ length: 100 }, (_, i) => ({
+    mark: {
+      get text() {
+        visits++;
+        return 'Passage ' + i;
+      },
+    },
+  }));
+  const nodes = entries.map(({ mark }) => ({
+    textContent: mark.text,
+    closest: () => false,
+  }));
+  const reader = {
+    page: { querySelectorAll: () => nodes },
+    session: { map: { header: 0 } },
+    p: { contexts: new Map() },
+  };
+  visits = 0;
+  assert.deepEqual([...mountedMarks(reader, entries).values()], entries);
+  assert.equal(visits, entries.length);
+  nodes.splice(
+    0,
+    nodes.length,
+    ...['Passage', '99', 'Passage 1'].map((textContent) => ({
+      textContent,
+      closest: () => false,
+    })),
+  );
+  assert.deepEqual(
+    [...mountedMarks(reader, entries).values()],
+    [entries[99], entries[1]],
+  );
+  entries.push({ mark: { text: 'Passage 1' } });
+  assert.deepEqual([...mountedMarks(reader, entries).values()], [entries[99]]);
+});

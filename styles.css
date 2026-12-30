@@ -500,8 +500,6 @@
     color-mix(in srgb, var(--rpr-ink) 48%, transparent) 74%
   );
   border-radius: 2px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
 }
 .rpr-list .rpr-passage[aria-current='location'] .rpr-excerpt,
 .rpr-list .rpr-quote:active .rpr-excerpt {
@@ -576,11 +574,16 @@
   gap: 0.4em;
   font: 400 var(--font-ui-small, 13px)/1.45 var(--font-interface);
   color: var(--text-normal);
-  color: color-mix(in srgb, var(--text-normal) 55%, var(--rpr-muted));
   text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 4px 6px;
+}
+@supports (color: color-mix(in srgb, black, white)) {
+  .rpr .rpr-sidenote,
+  .rpr .rpr-annotation {
+    color: color-mix(in srgb, var(--text-normal) 55%, var(--rpr-muted));
+  }
 }
 .rpr :is(.rpr-annotation, .rpr-sidenote) button.rpr-icon {
   display: grid;

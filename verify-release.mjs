@@ -24,9 +24,15 @@ const bundle = readFileSync('main.js');
 assert.ok(bundle.includes(readFileSync('LICENSE')));
 assert.ok(bundle.includes(readFileSync('node_modules/yaml/LICENSE')));
 assert.ok(bundle.includes(id));
+const styles = readFileSync('styles.css', 'utf8');
 assert.doesNotMatch(
-  readFileSync('styles.css', 'utf8'),
-  /:has\(|!important|display:\s*contents|\bcolumn-gap\s*:/,
+  styles,
+  /:has\(|!important|display:\s*contents|\b(?:column-gap|box-decoration-break)\s*:/,
+);
+assert.doesNotMatch(
+  styles,
+  /[{;]\s*color\s*:[^;{}]+;\s*color\s*:/,
+  'Use a separate @supports rule for a fallback colour.',
 );
 execFileSync(process.execPath, ['--check', 'main.js']);
 for (const file of ['main.js', 'manifest.json', 'styles.css']) {

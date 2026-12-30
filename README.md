@@ -84,7 +84,9 @@ Download `main.js`, `manifest.json` and `styles.css` from the [latest release](h
 
 ## Privacy
 
-Rock Paper Reader runs locally without an account or analytics. It writes to the clipboard only when you choose Copy and never reads it. Obsidian may load remote images. Source links open the original website.
+Rock Paper Reader runs locally without an account or analytics. The Queue scans your clippings folder and its subfolders. The folder picker lists vault folders. When you type `[[` in a footnote, the plugin uses Markdown file names and paths across your vault to suggest links. It doesn't read the contents of those notes for suggestions.
+
+The plugin writes to the clipboard only when you choose Copy and never reads it. Obsidian may load remote images. Source links open the original website.
 
 ---
 

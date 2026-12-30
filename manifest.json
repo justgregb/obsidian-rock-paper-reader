@@ -3,7 +3,7 @@
   "name": "Rock Paper Reader",
   "version": "0.7.5",
   "minAppVersion": "1.8.7",
-  "description": "Keep a reading queue for saved articles. Pick up where you left off on any device and save highlights in Markdown.",
+  "description": "A read-it-later companion to Obsidian and its Web Clipper, with a reading queue, synced progress and highlights.",
   "author": "Greg B.",
   "fundingUrl": "https://ko-fi.com/iamgregb",
   "isDesktopOnly": false

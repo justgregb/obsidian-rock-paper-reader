@@ -1,10 +1,8 @@
 # Rock Paper Reader
 
-Save an article with [Obsidian Web Clipper](https://obsidian.md/clipper) and it shows up in your reading queue. Open it in Obsidian’s Reading view. When you come back, Rock Paper Reader takes you to the paragraph where you stopped.
+A read-it-later companion to Obsidian and its [Web Clipper](https://obsidian.md/clipper), with a reading queue, synced progress and highlights.
 
-Your highlights live in the Markdown file. When you archive an article, it leaves the queue and stays in your vault.
-
-The plugin runs locally on desktop and mobile, using your theme, fonts and sidebar. If you sync your vault, you can start reading on your computer and finish on your phone, even with the computer off.
+Choose an article in the sidebar to open it in Obsidian’s Reading view. If you sync your vault, you can start on your computer and pick up at the same paragraph on your phone. When you archive an article, the note and your highlights stay in your vault.
 
 If Rock Paper Reader helps you get through your reading list, you can [buy me a cuppa](https://ko-fi.com/iamgregb).
 

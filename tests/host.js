@@ -77,6 +77,7 @@ const emitter = {
 const vault = {
   ...emitter,
   getName: () => 'Sample',
+  getFileByPath: (path) => files.find((f) => f.path === path) ?? null,
   getAllFolders: () =>
     ['Clippings', 'Shelf/Clippings', 'Other'].map((path) => ({ path })),
   getAbstractFileByPath: (p) =>
@@ -213,6 +214,19 @@ right.collapse();
 Object.defineProperty(window, 'reader', { get: () => plugin.reader });
 const app = (window.app = {
   vault,
+  fileManager: {
+    async trashFile(target) {
+      if (!notes.has(target)) throw Error('Wrong file');
+      notes.delete(target);
+      files.splice(files.indexOf(target), 1);
+      events.delete.forEach((cb) => cb(target));
+      if (leaf.view.file === target) {
+        leaf.view.file = null;
+        events['file-open'].forEach((cb) => cb(null));
+      }
+      return true;
+    },
+  },
   loadLocalStorage: () => ({}),
   saveLocalStorage() {},
   workspace: {
@@ -289,6 +303,23 @@ window.require = (name) => ({
   Keymap: {
     isModEvent: (e) =>
       e.metaKey || e.ctrlKey || e.button === 1 ? 'tab' : false,
+  },
+  Modal: class {
+    open() {
+      const root = (this.root = document.body.appendChild(
+        document.createElement('div'),
+      ));
+      root.className = 'modal-container';
+      root.style.cssText =
+        'background:white;position:fixed;inset:0;z-index:100';
+      this.titleEl = root.appendChild(document.createElement('h2'));
+      this.contentEl = root.appendChild(document.createElement('div'));
+      this.onOpen();
+    }
+    close() {
+      this.root.remove();
+      this.onClose();
+    }
   },
   Notice: class {
     constructor(m, duration) {

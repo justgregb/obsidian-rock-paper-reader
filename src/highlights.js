@@ -1,3 +1,4 @@
+import { bodyIndex } from './notes.js';
 import { notePassages } from './article.js';
 // Native Reading view virtualizes the document. Resolve only the mounted
 // sections touched by the selection, using the current postprocessor context.
@@ -44,9 +45,10 @@ export function locate(source, texts) {
   }
   return starts;
 }
-function sectionFor(node, root, contexts, path) {
+function sectionFor(node, root, contexts, path, seen) {
   let fallback;
   for (let at = node.parentElement; at && at !== root; at = at.parentElement) {
+    if (seen.has(at)) return;
     const ctx = contexts.get(at);
     if (ctx) {
       if (ctx.sourcePath !== path) fail();
@@ -58,38 +60,53 @@ function sectionFor(node, root, contexts, path) {
   if (!fallback) fail();
   return { at: fallback };
 }
-function resolve(section, note, lines) {
+function resolve(section, note) {
   const { at, info } = section;
   const entries = runs(at);
   if (!entries.length) fail();
-  let start, raw;
-  if (info) {
-    start = lines[info.lineStart];
-    const end = lines[info.lineEnd + 1] ?? note.raw.length;
-    if (!Number.isInteger(start) || start < note.end || end <= start) fail();
-    raw = note.raw.slice(start, end);
-  } else {
-    // Pre-existing previews may have rendered before plugin activation.
-    // Only accept a unique, complete plain source line in this case.
-    const text = at.textContent.trim();
-    const matching = lines.filter(
-      (i, j) =>
-        i >= note.end && note.raw.slice(i, lines[j + 1]).trim() === text,
-    );
-    if (matching.length !== 1) fail();
-    start = matching[0];
-    raw = note.raw.slice(
-      start,
-      start + note.raw.slice(start).split('\n', 1)[0].length,
-    );
+  const index = bodyIndex(note);
+  const { lines } = index;
+  // Only selection needs byte offsets. Store them relative to the body so
+  // frontmatter changes do not force a second pass over the document.
+  if (!index.starts) {
+    let offset = 0;
+    index.starts = lines.map((line) => {
+      const start = offset;
+      offset += line.length + 1;
+      return start;
+    });
   }
+  let first, last;
+  if (info) {
+    first = info.lineStart - note.header;
+    last = info.lineEnd - note.header;
+    if (
+      !Number.isInteger(first) ||
+      !Number.isInteger(last) ||
+      first < 0 ||
+      last < first ||
+      first >= lines.length
+    )
+      fail();
+  } else {
+    // Pre-existing previews must match a single complete source line.
+    const text = at.textContent.trim();
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trim() !== text) continue;
+      if (first !== undefined) fail();
+      first = last = i;
+    }
+    if (first === undefined) fail();
+  }
+  const start = index.starts[first];
+  const raw = note.body.slice(start, index.starts[last + 1]);
   const positions = locate(
     raw,
     entries.map((e) => e.text),
   );
   return entries.map((e, i) => ({
     ...e,
-    offset: start - note.end + positions[i],
+    offset: start + positions[i],
   }));
 }
 export function planHighlight(
@@ -100,21 +117,24 @@ export function planHighlight(
   path,
   remove = false,
 ) {
-  const lines = [
-    0,
-    ...Array.from(note.raw.matchAll(/\n/g), (m) => m.index + 1),
-  ];
   const changes = [],
     seen = new Set();
   const whole = range.commonAncestorContainer;
   const ancestor = whole.nodeType === 3 ? whole.parentElement : whole;
   if (!root.contains(ancestor)) fail();
-  for (const { n } of runs(ancestor)) {
-    if (!range.intersectsNode(n)) continue;
-    const section = sectionFor(n, root, contexts, path);
-    if (seen.has(section.at)) continue;
+  const walker = root.ownerDocument.createTreeWalker(ancestor, 4);
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    if (
+      !range.intersectsNode(n) ||
+      !n.data.trim() ||
+      n.parentElement.closest(skip)
+    )
+      continue;
+    const section = sectionFor(n, root, contexts, path, seen);
+    if (!section) continue;
     seen.add(section.at);
-    for (const e of resolve(section, note, lines)) {
+    for (const e of resolve(section, note)) {
       const t = e.n;
       if (!range.intersectsNode(t)) continue;
       const from = Math.max(

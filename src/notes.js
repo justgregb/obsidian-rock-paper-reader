@@ -87,6 +87,23 @@ export function parse(raw) {
     end: m[0].length,
   };
 }
+// The reader, Article panel and inline tools share the same body. Keep CR
+// characters in the lines so Markdown offsets also work with CRLF files.
+const indexes = new WeakMap();
+export function bodyIndex(note) {
+  let index = indexes.get(note);
+  if (!index) {
+    index = { lines: note.body.split('\n') };
+    indexes.set(note, index);
+  }
+  return index;
+}
+
+export function reuseBody(previous, next) {
+  const index = indexes.get(previous);
+  if (index && previous.body === next.body) indexes.set(next, index);
+}
+
 // A Web Clipper date often has no time. Keep that day authoritative even
 // when Sync creates a local copy later. Never sort by edits or reading progress.
 function savedAt(created, ctime) {
@@ -100,6 +117,36 @@ function savedAt(created, ctime) {
   tomorrow.setDate(tomorrow.getDate() + 1);
   return birth >= time && birth < tomorrow.getTime() ? birth : time;
 }
+// A clipper may use the host or a parent domain in place of a byline.
+// Only collapse credits we can match to the linked publication.
+function byline(meta, site) {
+  const author = clean(meta.author).trim();
+  if (!author || !site) return author;
+  const normalize = (value) =>
+    clean(value).trim().toLowerCase().replace(/\s+/g, ' ');
+  const publications = [
+    meta.publication,
+    meta.publisher,
+    meta.site,
+    meta.site_name,
+    meta.siteName,
+  ]
+    .filter((name) => typeof name === 'string')
+    .map(normalize);
+  return (Array.isArray(meta.author) ? meta.author : [author])
+    .map((name) => clean(name).trim())
+    .filter((name) => {
+      const key = normalize(name);
+      if (!key || publications.includes(key)) return false;
+      const host = key
+        .replace(/^(?:https?:\/\/)?(?:www\.)?/, '')
+        .replace(/[./]+$/, '');
+      return (
+        host !== site && !(host.includes('.') && site.endsWith('.' + host))
+      );
+    })
+    .join(', ');
+}
 export function summary(file, parsed, cfg, minutes) {
   const { meta: m, body } = parsed;
   const status =
@@ -110,7 +157,6 @@ export function summary(file, parsed, cfg, minutes) {
       : '';
   const created = clean(m.created);
   const title = clean(m.title) || file.basename,
-    author = clean(m.author).trim(),
     url = clean(m.url || m.source);
   let site = '';
   try {
@@ -120,7 +166,7 @@ export function summary(file, parsed, cfg, minutes) {
   return {
     file,
     title,
-    author,
+    author: byline(m, site),
     url,
     site,
     status,
@@ -150,13 +196,16 @@ export function readProgress(m) {
       typeof m['reading-position'] === 'string' ? m['reading-position'] : '',
   };
 }
+export function remainingTime(minutes, percent) {
+  if (!(percent > 0 && percent < 100)) return '';
+  return (
+    Math.max(1, Math.ceil((minutes * (100 - percent)) / 100)) + ' min left'
+  );
+}
 export function queueTime(row, remember) {
   const percent = remember && row.progress?.percent;
   if (percent === 100) return '';
-  if (!(percent > 0 && percent < 100)) return row.minutes + ' min';
-  return (
-    Math.max(1, Math.ceil((row.minutes * (100 - percent)) / 100)) + ' min left'
-  );
+  return remainingTime(row.minutes, percent) || row.minutes + ' min';
 }
 
 function newestFirst(a, b) {
@@ -242,6 +291,7 @@ export function progressBase(current, expected, cfg) {
     fresh.meta[cfg.property] !== cfg.queueStatus
   )
     guard(current, expected.raw);
+  reuseBody(expected, fresh);
   return fresh;
 }
 export function progressPatch(p) {
@@ -333,6 +383,7 @@ export function patchNote(note, changes) {
     )
   )
     throw Error('Could not verify the new properties.');
+  reuseBody(note, result);
   return result;
 }
 export function guard(raw, expected) {

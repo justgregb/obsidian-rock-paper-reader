@@ -1,3 +1,4 @@
+import { bodyIndex } from './notes.js';
 // Obsidian's preview scroll coordinate includes the YAML lines. Store it relative
 // to the body, so adding progress properties doesn't advance the next resume.
 function signature(line) {
@@ -9,7 +10,7 @@ function signature(line) {
 export function lineMap(note) {
   return {
     header: note.header,
-    lines: note.body.split(/\r?\n/),
+    lines: bodyIndex(note).lines,
   };
 }
 function signatureAt(map, index) {
@@ -19,24 +20,64 @@ function signatureAt(map, index) {
   }
   return map.hash;
 }
-export function capture(scroller, preview, map) {
-  const span = scroller.scrollHeight - scroller.clientHeight;
-  const y = Math.max(0, Math.min(span, scroller.scrollTop));
-  const percent =
-    span <= 0 || !y
-      ? 0
-      : span - y < 2
-        ? 100
-        : Math.max(1, Math.min(99, Math.round((y / span) * 100)));
-  if (!percent) return { at: Date.now(), percent, position: '' };
-  const line = preview.getScroll() - map.header;
+// Keep the scroll handler numeric. Signing and formatting the anchor can
+// wait until a checkpoint, even if the native preview has since closed.
+export function sample(
+  scroller,
+  preview,
+  map,
+  top = scroller.scrollTop,
+  height = scroller.clientHeight,
+) {
+  const span = scroller.scrollHeight - height;
+  const y = Math.max(0, Math.min(span, top));
+  const percent = !y
+    ? 0
+    : span - y < 2
+      ? 100
+      : Math.max(1, Math.min(99, Math.round((y / span) * 100)));
+  const line = percent ? preview.getScroll() - map.header : -1;
+  return {
+    at: Date.now(),
+    percent,
+    line: line >= 0 && line < map.lines.length ? line : undefined,
+  };
+}
+export function encodePosition(point, map) {
+  if (point.position !== undefined) return point;
+  const { at, percent, line } = point;
   const index = Math.floor(line);
   const position =
-    index >= 0 && index < map.lines.length
-      ? [index, (line - index).toFixed(5), signatureAt(map, index)].join(':')
-      : '';
-  return { at: Date.now(), percent, position };
+    line === undefined
+      ? ''
+      : [index, (line - index).toFixed(5), signatureAt(map, index)].join(':');
+  return { at, percent, position };
 }
+export function capture(scroller, preview, map) {
+  return encodePosition(sample(scroller, preview, map), map);
+}
+// A phone and a desktop can show different percentages at the same line.
+// Compare body coordinates when available and keep the estimate monotonic.
+function coordinate({ position, line: measured }, map) {
+  if (measured !== undefined) return measured;
+  if (!position) return;
+  if (map?.restored === position) return map.target;
+  const [line, fraction] = position.split(':', 2);
+  return Number(line) + Number(fraction);
+}
+
+export function furthest(previous, candidate, map) {
+  if (!candidate?.percent || previous?.percent === 100) return previous;
+  if (!previous?.percent || candidate.percent === 100) return candidate;
+  const delta = coordinate(candidate, map) - coordinate(previous, map);
+  if (!Number.isFinite(delta))
+    return candidate.percent > previous.percent ? candidate : previous;
+  if (delta <= 0) return previous;
+  return candidate.percent >= previous.percent
+    ? candidate
+    : { ...candidate, percent: previous.percent };
+}
+
 export function restore(scroller, preview, map, p) {
   if (!p) return;
   if (p.percent > 0 && p.percent < 100 && p.position) {

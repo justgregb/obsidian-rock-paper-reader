@@ -214,6 +214,29 @@ try {
         !views.has('rock-paper-reader'),
     ),
   );
+  const subheader = page.locator('.mod-header .rpr-subheader');
+  assert.equal(await subheader.count(), 1);
+  const timeLabel = subheader.locator('.rpr-read-time');
+  const fields = (header) =>
+    header.locator('.rpr-info-pair > *').allTextContents();
+  assert.deepEqual(await fields(subheader), [
+    'Alex Rivers',
+    '22 May 2026',
+    'example.org',
+    '6 min read',
+  ]);
+  const divider = (link) =>
+    link.evaluate((a) => getComputedStyle(a, '::before').content);
+  assert.equal(await divider(subheader.locator('.rpr-byline')), 'none');
+  for (const selector of ['.rpr-published', 'a', '.rpr-read-time'])
+    assert.equal(await divider(subheader.locator(selector)), '""');
+  assert.equal(
+    await subheader.locator('a').getAttribute('href'),
+    'https://example.org/books',
+  );
+  await page.evaluate(() => leaf.view.render());
+  await subheader.waitFor();
+  assert.equal(await subheader.count(), 1);
   assert.ok(await page.locator('.metadata-container').isHidden());
   // Native global hotkeys can consume characters even if checkCallback returns false.
   assert.deepEqual(
@@ -243,7 +266,9 @@ try {
   });
   assert.equal(
     await page
-      .locator('.rpr-tools,.rpr-reading,.rpr-footer,.rpr-reader-host')
+      .locator(
+        '.rpr-tools,.rpr-reading,.rpr-footer,.rpr-reader-host,.rpr-subheader',
+      )
       .count(),
     0,
   );
@@ -288,12 +313,15 @@ try {
   assert.ok(await page.evaluate(() => right.collapsed));
   assert.equal(await count(), 2);
   await showPane('Article');
-  await page.waitForSelector('.rpr-original');
+  await page.waitForSelector('.rpr-credit .rpr-original');
   assert.equal(
-    await page.locator('.rpr-original').getAttribute('href'),
+    await page.locator('.rpr-credit .rpr-original').getAttribute('href'),
     'https://example.org/books',
   );
-  assert.equal(await page.locator('.rpr-byline').textContent(), 'Alex Rivers');
+  assert.equal(
+    await page.locator('.rpr-credit .rpr-byline').textContent(),
+    'Alex Rivers',
+  );
   assert.equal(
     await page.locator('.rpr-none,.rpr-highlights,.rpr-passage').count(),
     0,
@@ -307,11 +335,25 @@ try {
     el.scrollTop = 950;
   });
   await page.waitForFunction(() => reader?.session.pending);
+  const peak = await page.evaluate(() => reader.session.pending.line);
+  await page.evaluate(() => {
+    reader.page.scrollTop = 0;
+  });
+  await page.waitForFunction(() => reader.session.top === 0);
   await page.evaluate(() => reader.flush());
+  const anchor = await page.evaluate(
+    () => reader.session.row.progress.position,
+  );
+  const [bodyLine, fraction] = anchor.split(':').map(Number);
+  assert.ok(Math.abs(bodyLine + fraction - peak) < 0.00001);
+  assert.equal(await page.evaluate(() => reader.page.scrollTop), 0);
   assert.equal(await writes(), 1);
   const saved = await page.evaluate(() => reader.session.note.meta);
   assert.ok(saved['reading-progress'] > 0 && saved['reading-progress'] < 100);
   assert.ok(saved['reading-position']);
+  const expectedTime =
+    Math.ceil((6 * (100 - saved['reading-progress'])) / 100) + ' min left';
+  assert.equal(await timeLabel.textContent(), expectedTime);
   assert.deepEqual(Object.keys(saved).slice(-3), [
     'reading-progress',
     'reading-position',
@@ -332,6 +374,10 @@ try {
     );
   });
   assert.equal(resumed, +saved['reading-position'].split(':')[0]);
+  assert.equal(await timeLabel.textContent(), expectedTime);
+  assert.ok(
+    await subheader.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  );
   await page.screenshot({ path: '.build/phone.png' });
   await showPane('Queue');
   await page.waitForSelector('.rpr-list:visible');
@@ -340,6 +386,33 @@ try {
     /min left$/,
   );
   assert.equal(await page.locator('.rpr-section').count(), 0);
+  const bar = () =>
+    page
+      .locator('.rpr-row')
+      .first()
+      .evaluate((b) => b.style.getPropertyValue('--rpr-progress'));
+  assert.equal(await bar(), saved['reading-progress'] + '%');
+  await page.evaluate(() =>
+    document.body.style.setProperty('--interactive-accent', 'rgb(27, 105, 98)'),
+  );
+  const line = await page
+    .locator('.rpr-row .rpr-meta')
+    .first()
+    .evaluate((el) => {
+      const rule = getComputedStyle(el, '::after');
+      return {
+        width: parseFloat(rule.width),
+        color: rule.backgroundColor,
+        height: rule.height,
+        available: el.getBoundingClientRect().width,
+      };
+    });
+  assert.equal(line.color, 'rgb(27, 105, 98)');
+  assert.equal(line.height, '2px');
+  assert.ok(
+    Math.abs(line.width - (line.available * saved['reading-progress']) / 100) <
+      1,
+  );
   // A new same-day save appears above the unfinished note without stealing focus.
   await page.evaluate(() => {
     window.fresh = addFile('Zebra', '2026-12-11');
@@ -373,7 +446,22 @@ try {
     el.dispatchEvent(new Event('wheel'));
     el.scrollTop = 0;
   });
-  await page.waitForFunction(() => reader?.session.pending);
+  await page.waitForFunction(() => reader?.session.top === 0);
+  await page.evaluate(() => reader.flush());
+  assert.equal(await writes(), 1);
+  assert.equal(await timeLabel.textContent(), expectedTime);
+  const tops = await subheader.evaluate((h) => {
+    h.style.width = '285px';
+    const result = [...h.querySelectorAll('.rpr-info-pair > *')].map((e) =>
+      Math.round(e.getBoundingClientRect().top),
+    );
+    if (h.scrollWidth > h.clientWidth) throw Error('Overflowing mobile byline');
+    h.style.removeProperty('width');
+    return result;
+  });
+  assert.equal(tops[0], tops[1]);
+  assert.ok(tops[1] < tops[2]);
+  assert.equal(tops[2], tops[3]);
   await page.evaluate(() => {
     const t = reader.body.querySelector('p').firstChild;
     getSelection().setBaseAndExtent(t, 0, t, 7);
@@ -461,7 +549,7 @@ try {
   );
   await showPane('Article');
   assert.equal(await page.locator('.rpr-highlights button').count(), 0);
-  const archiveAction = page.locator('.rpr-details > button');
+  const archiveAction = page.locator('.rpr-details [aria-label="Archive"]');
   assert.equal(await archiveAction.textContent(), 'Archive');
   assert.equal(await archiveAction.getAttribute('aria-label'), 'Archive');
   assert.equal(await page.locator('.rpr-intro button').count(), 0);
@@ -472,15 +560,20 @@ try {
   assert.ok(position.y >= facts.y + facts.height);
   assert.ok(position.y + position.height <= highlights.y);
   assert.equal(position.x, facts.x);
-  assert.equal(position.width, facts.width);
+  const secondary = await page
+    .locator('.rpr-details .rpr-delete')
+    .boundingBox();
+  assert.equal(secondary.y, position.y);
+  assert.equal(secondary.height, position.height);
+  assert.equal(secondary.x + secondary.width, facts.x + facts.width);
   await page.evaluate(() => plugin.configure({ archive: '' }));
   assert.equal(
-    await page.locator('.rpr-details > button,.rpr-footer button').count(),
+    await page.locator('.rpr-details button,.rpr-footer button').count(),
     0,
   );
   await page.evaluate(() => plugin.configure({ archive: 'done' }));
   assert.equal(await archiveAction.count(), 1);
-  assert.equal(await page.locator('.rpr-footer button').count(), 1);
+  assert.equal(await page.locator('.rpr-footer button').count(), 2);
   const sidebarQuote = page.locator('.rpr-quote').first();
   const actionVisibility = () =>
     page
@@ -556,7 +649,7 @@ try {
       at: snapshot.at,
     }),
   );
-  await page.click('.rpr-footer button');
+  await page.click('.rpr-footer [aria-label="Archive"]');
   await page.waitForFunction(
     () => reader?.session?.row.title === 'The notebook',
   );
@@ -588,10 +681,12 @@ try {
         reader.page.scrollHeight - 2,
   );
   assert.equal(await page.locator('.rpr-row .rpr-finished').count(), 1);
+  assert.equal(await bar(), '');
+  assert.equal(await timeLabel.textContent(), '6 min read');
   assert.equal(await page.locator('.rpr-percent').count(), 0);
   await showPane('Article');
   await page.evaluate(() => (app.workspace.activeLeaf = details));
-  await page.click('.rpr-details > button');
+  await page.click('.rpr-details [aria-label="Archive"]');
   await page.waitForFunction(() => reader?.session.row.file === next);
   assert.ok(await page.evaluate(() => right.collapsed));
   await page.evaluate(() => {
@@ -684,7 +779,7 @@ try {
   await sidebarQuote.waitFor();
   assert.equal(await page.locator('.rpr-name').textContent(), 'Quiet places');
   assert.equal(
-    await page.locator('.rpr-byline').textContent(),
+    await page.locator('.rpr-credit .rpr-byline').textContent(),
     'Alex Rivers, Sam Carter',
   );
   assert.match(await page.locator('.rpr-tags').textContent(), /#places/);
@@ -699,7 +794,10 @@ try {
   assert.match(await sidebarQuote.textContent(), /in the distance\.$/);
   const copyAll = page.locator('.rpr-highlights button');
   await checkIcon(copyAll, 'Copy all highlights with source');
-  assert.equal(await page.locator('.rpr-details > button').count(), 0);
+  assert.equal(
+    await page.locator('.rpr-details [aria-label="Archive"]').count(),
+    0,
+  );
   await copyAll.click();
   await copyAll.locator('[data-i="check"]').waitFor();
   await copyAll.locator('[data-i="copy"]').waitFor();
@@ -766,7 +864,7 @@ try {
         .locator('.rpr-list:visible')
         .screenshot({ path: '.build/narrow.png' });
     await checkAlignment([
-      '.rpr-byline',
+      '.rpr-credit .rpr-byline',
       '.rpr-name',
       '.rpr-data dt',
       '.rpr-quote',
@@ -926,10 +1024,10 @@ try {
     await page.locator('.rpr-article').evaluate((panel) => {
       const name = panel.querySelector('.rpr-name'),
         credit = panel.querySelector('.rpr-byline'),
-        archive = panel.querySelector('.rpr-tags + button');
+        archive = panel.querySelector('.rpr-tags + .rpr-finish');
       return (
         archive?.offsetWidth === name.offsetWidth &&
-        panel.querySelectorAll('.rpr-details button').length === 1 &&
+        panel.querySelectorAll('.rpr-details button').length === 2 &&
         [panel, name, credit].every((el) => el.scrollWidth <= el.clientWidth) &&
         name.offsetHeight > 40 &&
         credit.offsetHeight > 30
@@ -941,6 +1039,173 @@ try {
     'writeText',
     'writeText',
   ]);
+  // Delete only disposable in-memory files and exercise both entry points.
+  const sandbox = await browser.newPage({
+    viewport: { width: 1100, height: 750 },
+  });
+  sandbox.setDefaultTimeout(4000);
+  await setup(sandbox);
+  await sandbox.evaluate(async () => {
+    await plugin.open('note', file);
+    await commands.article.callback();
+    plugin.local.positions = { [file.path]: { percent: 5 } };
+  });
+  const secondaryHeader = sandbox.locator('.rpr-subheader');
+  const secondaryTime = secondaryHeader.locator('.rpr-read-time');
+  await sandbox.evaluate(() => plugin.configure({ sync: false }));
+  assert.equal(await secondaryTime.textContent(), '6 min left');
+  await sandbox.evaluate(() => {
+    reader.interact();
+    reader.page.scrollTop = 20;
+  });
+  await sandbox.waitForFunction(() => reader.session.pending?.percent < 5);
+  await sandbox.evaluate(() => reader.flush());
+  assert.equal(
+    await sandbox.evaluate(() => plugin.local.positions[file.path].percent),
+    5,
+  );
+  assert.equal(await sandbox.evaluate(() => changes.length), 0);
+  await sandbox.evaluate(() => plugin.configure({ remember: false }));
+  assert.equal(await secondaryTime.textContent(), '6 min read');
+  await sandbox.evaluate(() =>
+    plugin.configure({ remember: true, sync: true }),
+  );
+  assert.equal(await secondaryTime.textContent(), '6 min read');
+  await sandbox.evaluate(async () => {
+    notes.set(
+      file,
+      notes
+        .get(file)
+        .replace('author: Alex Rivers', 'author: github.io')
+        .replace(
+          'https://example.org/books',
+          'https://burkeholland.github.io/post',
+        ),
+    );
+    file.stat.mtime++;
+    events.modify.forEach((cb) => cb(file));
+    await plugin.reload(false);
+  });
+  await sandbox.waitForFunction(
+    () =>
+      document.querySelector('.rpr-credit .rpr-domain')?.textContent ===
+      'burkeholland.github.io',
+  );
+  assert.equal(
+    await sandbox
+      .locator('.rpr-credit .rpr-byline, .rpr-subheader .rpr-byline')
+      .count(),
+    0,
+  );
+  assert.equal(
+    await secondaryHeader.locator('a').getAttribute('href'),
+    'https://burkeholland.github.io/post',
+  );
+  const remove = sandbox.locator('.rpr-details .rpr-delete');
+  const confirm = sandbox.locator('.modal-container .mod-warning');
+  const footerDelete = sandbox.locator('.rpr-footer .rpr-delete');
+  await remove.click();
+  assert.equal(
+    await sandbox.locator('.rpr-delete-path').textContent(),
+    'Clippings/A walk before sunset.md',
+  );
+  await sandbox.getByRole('button', { name: 'Cancel' }).click();
+  assert.ok(
+    await sandbox.evaluate(
+      () => notes.has(file) && plugin.local.positions[file.path].percent === 5,
+    ),
+  );
+  await remove.click();
+  await sandbox.evaluate(() => notes.set(file, notes.get(file) + '\nNew edit'));
+  await confirm.click();
+  await sandbox.waitForFunction(() =>
+    notices.some((n) => n.includes('clipping changed')),
+  );
+  assert.ok(await sandbox.evaluate(() => notes.has(file)));
+  await sandbox.evaluate(async () => {
+    notes.set(
+      file,
+      notes
+        .get(file)
+        .replace('published: 2026-05-22', '')
+        .replace('author: github.io', '')
+        .replace(
+          'https://burkeholland.github.io/post',
+          'https://example.org/books',
+        ),
+    );
+    file.stat.mtime++;
+    events.modify.forEach((f) => f(file));
+    await plugin.reload(false);
+  });
+  assert.deepEqual(await fields(secondaryHeader), [
+    'example.org',
+    '6 min read',
+  ]);
+  assert.equal(await divider(sandbox.locator('.rpr-subheader a')), 'none');
+  await remove.click();
+  await confirm.click();
+  await sandbox.waitForFunction(
+    () => !notes.has(file) && plugin.rows.length === 1,
+  );
+  assert.ok(
+    await sandbox.evaluate(
+      () =>
+        !plugin.local.positions[file.path] &&
+        notes.has(next) &&
+        notes.has(other),
+    ),
+  );
+  await sandbox.evaluate(async () => {
+    right.collapse();
+    await plugin.open('note', next);
+  });
+  await footerDelete.click();
+  await confirm.click();
+  await sandbox.waitForFunction(() => !notes.has(next) && !plugin.rows.length);
+  assert.ok(await sandbox.evaluate(() => notes.size === 1 && notes.has(other)));
+  // An edit between preflight and native open must supersede the shared
+  // snapshot even when mtime and size stay identical.
+  await sandbox.evaluate(async () => {
+    const open = leaf.openFile;
+    leaf.openFile = async function (f, opts) {
+      notes.set(f, notes.get(f).replace('Alex Rivers', 'Alex Fields'));
+      events.modify.forEach((cb) => cb(f));
+      await open.call(this, f, opts);
+    };
+    await plugin.open('note', other);
+    leaf.openFile = open;
+  });
+  await sandbox.locator('.rpr-subheader').waitFor();
+  assert.equal(
+    await sandbox.locator('.rpr-subheader .rpr-byline').textContent(),
+    'Alex Fields',
+  );
+  assert.equal(
+    await sandbox.locator('.rpr-credit .rpr-byline').textContent(),
+    'Alex Fields',
+  );
+  assert.equal(await sandbox.locator('.rpr-delete').count(), 0);
+  await sandbox.evaluate(async () => {
+    notes.set(
+      other,
+      notes
+        .get(other)
+        .replace('published: 2026-05-22', '')
+        .replace('author: Alex Fields', '')
+        .replace('https://example.org/books', 'javascript:void(0)'),
+    );
+    other.stat.mtime++;
+    events.modify.forEach((f) => f(other));
+    await plugin.reload(false);
+  });
+  assert.deepEqual(await fields(secondaryHeader), ['6 min read']);
+  assert.equal(await divider(secondaryTime), 'none');
+  assert.deepEqual(await sandbox.evaluate(() => errors), []);
+  await sandbox.close();
+  console.log(
+    'Subheader refresh, Delete from both locations, cancellation and stale-file protection passed.',
+  );
   assert.deepEqual(await page.evaluate(() => errors), []);
   console.log(
     'WebKit fixture passed independent Queue and Article views, keyboard, native mode switching, resume across widths, highlighting, copy, removal, archive, conflict and archived reading.',

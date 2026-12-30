@@ -80,6 +80,7 @@ export class Library {
     this.publish(record);
     this.dirty.delete(file);
     this.changed.add(file);
+    return record;
   }
   async read(file, cfg, keep = true) {
     if (keep) this.requested = file;

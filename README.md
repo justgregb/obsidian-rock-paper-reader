@@ -63,9 +63,11 @@ Open the command palette and search for **Rock Paper Reader**.
 
 Queue and Article are separate sidebar tabs. Move or close either one with Obsidian’s usual controls.
 
-Queue shows the estimated time left as you read. A checkmark means you reached the end. The article stays in Queue until you archive it.
+Queue shows the estimated time left as you read. A checkmark means you reached the end. The article stays in Queue until you archive or delete it.
 
 Queue sorts by the date you saved each article (`created`). It uses the file’s creation time for articles saved on the same day or missing a date. Reading or editing an article won’t move it up the list.
+
+Reading view shows the author, publication date, source and estimated reading time below the title. Choose the source to open the original article. For articles in progress, the estimate shows how many minutes you have left.
 
 ### Highlights
 
@@ -85,6 +87,8 @@ In the Markdown file, a highlight looks like `==ordinary Markdown marks==`. A pa
 These single letters work only in a clipping’s Reading view. To use a different shortcut, assign one to the command in **Settings → Hotkeys**. Use a modifier such as Ctrl or Cmd so it won’t interfere with typing in other notes. Navigation stops at either end of the queue. Switching back to an open tab keeps your place.
 
 ## Pick up where you left off
+
+A thin line under an article in the Queue shows how far you’ve read. Scroll back to check an earlier passage and the reader will still remember the furthest point you reached. A checkmark replaces the line when you finish.
 
 Under **Remember my place**, choose **On this device** to keep progress local or **Off** to stop saving and restoring your place. Neither option changes progress already in your notes.
 
@@ -107,6 +111,10 @@ If the article text, status or reading position changes elsewhere while you’re
 Choose **Archive** at the end of the note or below the details in the Article panel. This changes the article’s status and clears its saved progress, including the three properties above. The file and its highlights stay where they are. You have eight seconds to choose **Undo**. It restores the previous status and progress if the note hasn’t changed.
 
 The next article opens automatically. Undo takes you back to your place unless you’ve started reading the next article or switched away. If you archive the last one in the list, the previous one opens. If the queue is empty, the finished article stays open.
+
+## Delete a clipping
+
+Choose **Delete** beside **Archive** in the Article panel or at the end of the note. Check the file path and choose **Delete file** to confirm. This removes the Markdown file and its highlights using your Obsidian deletion settings. If you sync your vault, the deletion syncs too. Archive’s Undo only applies to archiving.
 
 ## Privacy
 

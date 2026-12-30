@@ -177,6 +177,19 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.rpr .rpr-row .rpr-meta {
+  position: relative;
+}
+.rpr .rpr-row .rpr-meta::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--rpr-progress, 0);
+  bottom: -3px;
+  height: 2px;
+  background: var(--interactive-accent, var(--rpr-accent));
+  opacity: 0.6;
+}
 .rpr .rpr-author {
   flex: 1;
 }
@@ -190,15 +203,77 @@
 .rpr .rpr-results .rpr-empty {
   padding: 4px var(--rpr-row-pad);
 }
+.rpr-reading > .markdown-preview-sizer > .mod-header .inline-title {
+  margin-bottom: 0.45em;
+}
+.rpr.rpr-subheader,
+.rpr-subheader .rpr-info-pair,
+.rpr-list .rpr-credit:not(:empty) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  overflow: hidden;
+  color: var(--rpr-muted);
+}
+.rpr.rpr-subheader {
+  font-size: 0.9em;
+  line-height: 1.5;
+  margin-bottom: 1.65em;
+}
+.rpr-subheader .rpr-info-pair {
+  overflow: visible;
+  max-width: 100%;
+  min-width: 0;
+}
+.rpr-subheader .rpr-info-pair > * {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rpr-subheader .rpr-read-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rpr-subheader a.rpr-original {
+  color: inherit;
+  text-decoration: none;
+}
+.rpr-subheader a.rpr-original:hover {
+  text-decoration: underline;
+  color: var(--text-normal);
+}
+.rpr-finish {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
 .rpr-footer {
-  text-align: center;
   padding: 1em 0;
 }
-.rpr-footer button.rpr-btn {
-  color: var(--rpr-accent);
+.rpr-finish button.rpr-btn {
   background: var(--rpr-tint);
-  padding: 6px 12px;
+  color: var(--text-normal);
   font-size: var(--font-ui-small, 13px);
+  min-height: 32px;
+  padding: 6px 12px;
+}
+.rpr-footer button.rpr-btn:not(.rpr-delete) {
+  color: var(--rpr-accent);
+}
+.rpr-finish button.rpr-btn:hover {
+  background: var(--interactive-hover, var(--rpr-tint));
+}
+.rpr-finish button.rpr-btn.rpr-delete {
+  color: var(--rpr-muted);
+}
+.rpr-finish button.rpr-btn.rpr-delete:is(:hover, :focus-visible) {
+  color: var(--text-error);
+}
+.rpr-delete-path {
+  font-weight: var(--font-medium);
+  overflow-wrap: anywhere;
 }
 .rpr .rpr-tip {
   position: absolute;
@@ -222,7 +297,7 @@
   min-height: 40px;
   min-width: 40px;
 }
-.is-mobile .rpr-list .rpr-details > button.rpr-btn,
+.is-mobile .rpr-finish button.rpr-btn,
 .is-mobile .rpr .rpr-tip button.rpr-btn,
 .is-mobile .rpr-list .rpr-actions button.rpr-btn {
   min-width: 44px;
@@ -266,30 +341,33 @@
   text-wrap: pretty;
 }
 .rpr-list .rpr-credit:not(:empty) {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 16px;
   margin-top: 6px;
-  overflow: hidden;
-  color: var(--rpr-muted);
 }
+.rpr-subheader a.rpr-original,
 .rpr-list a.rpr-original {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+.rpr-list a.rpr-original {
   color: var(--rpr-accent);
   text-decoration: none;
 }
-/* On a wrapped line the divider sits outside the credit row. */
+/* Clip the divider when the source wraps onto its own line. */
+.rpr-info-pair > * + *::before,
+.rpr-info-pair + .rpr-info-pair > :first-child::before,
 .rpr-list .rpr-byline + .rpr-original::before {
   content: '';
   position: absolute;
   inset-inline-start: -8px;
   height: 0.85em;
   border-inline-start: 1px solid var(--rpr-edge);
+}
+.rpr-info-pair > * + *::before,
+.rpr-info-pair + .rpr-info-pair > :first-child::before {
+  top: 0.325em;
 }
 .rpr-list a.rpr-original:hover {
   text-decoration: underline;
@@ -337,17 +415,13 @@
   font-size: 0.94em;
   color: var(--rpr-muted);
 }
-.rpr-list .rpr-details > button.rpr-btn {
-  display: flex;
-  width: 100%;
+.rpr-list .rpr-finish {
   margin-top: 12px;
-  min-height: 32px;
-  background: var(--rpr-tint);
-  color: var(--text-normal);
-  font-size: inherit;
 }
-.rpr-list .rpr-details > button.rpr-btn:hover {
-  background: var(--interactive-hover, var(--rpr-tint));
+.rpr-list .rpr-finish button.rpr-btn {
+  flex: 1 0 auto;
+  padding-inline: 6px;
+  font-size: inherit;
 }
 .rpr-list .rpr-highlights {
   margin-top: 12px;

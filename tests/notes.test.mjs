@@ -91,7 +91,54 @@ test('mark and unmark preserve unrelated source bytes', () => {
 });
 
 import { locate } from '../src/highlights.js';
-import { lineMap, capture, restore } from '../src/position.js';
+import { lineMap, capture, restore, furthest } from '../src/position.js';
+test('domain placeholders and duplicate publications retain a linked source', () => {
+  const author = (name, more = '') =>
+    row(
+      raw.replace(
+        'author: "[[Some Author]]"',
+        'source: https://burkeholland.github.io/post\nauthor: ' +
+          name +
+          '\n' +
+          more,
+      ),
+    ).author;
+  assert.equal(author('github.io'), '');
+  assert.equal(author('https://www.BurkeHolland.github.io/'), '');
+  assert.equal(
+    author(
+      '["[[Example Press]]", "Burke Holland", "github.io"]',
+      'publisher: Example Press',
+    ),
+    'Burke Holland',
+  );
+  assert.equal(author('Example Press', 'publication: example press'), '');
+  assert.equal(author('hub.io'), 'hub.io');
+  assert.equal(author('Burke Holland'), 'Burke Holland');
+  assert.equal(row().author, 'Some Author');
+});
+test('furthest point survives backward scrolling, reflow and completion', () => {
+  const point = (percent, position = '') => ({ percent, position });
+  const saved = point(52, '29:0.1:abc');
+  assert.equal(furthest(saved, point(0)), saved);
+  assert.equal(furthest(saved, point(12)), saved);
+  assert.equal(furthest(saved, point(60, '9:0.9:def')), saved);
+  assert.equal(furthest(saved, point(72, saved.position)), saved);
+  assert.deepEqual(
+    furthest(saved, point(50, '29:0.2:abc')),
+    point(52, '29:0.2:abc'),
+  );
+  assert.equal(
+    furthest(saved, point(59, '30:0.5:xyz'), {
+      restored: saved.position,
+      target: 31.1,
+    }),
+    saved,
+  );
+  const end = point(100);
+  assert.equal(furthest(saved, end), end);
+  assert.equal(furthest(end, saved), end);
+});
 test('exact repeated spans, hidden URLs, ambiguous spans', () => {
   assert.deepEqual(
     locate('first [path](path) and path', ['first', 'path', 'and path']),

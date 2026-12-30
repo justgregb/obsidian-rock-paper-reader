@@ -28,7 +28,8 @@ try {
       ]),
     );
     app.metadataCache.getFileCache = (f) => metadata.get(f);
-    let reads = 0,
+    let requests = 0,
+      reads = 0,
       walks = 0,
       rows = 0,
       visits = 0,
@@ -76,13 +77,14 @@ try {
     };
     const metrics = {};
     const run = async (name, fn, settle = false) => {
-      reads = walks = rows = visits = sorts = sessions = 0;
+      requests = reads = walks = rows = visits = sorts = sessions = 0;
       const before = changes.length;
       const start = performance.now();
       await fn();
       const elapsed = Math.round(performance.now() - start);
       if (settle) await new Promise((r) => setTimeout(r, 300));
       metrics[name] = {
+        requests,
         reads,
         walks,
         rows,
@@ -97,6 +99,11 @@ try {
       await start();
       await commands.article.callback();
       countVisits();
+      const read = plugin.library.read;
+      plugin.library.read = function (...args) {
+        requests++;
+        return read.apply(this, args);
+      };
       const attach = plugin.addChild;
       plugin.addChild = function (child) {
         if (child.session) sessions++;
@@ -234,19 +241,25 @@ try {
     await run('progressMode', async () => {
       const active = reader;
       const button = plugin.list().results.firstChild;
-      if (!button.querySelector('.rpr-time').textContent.endsWith('min left'))
+      const bar = () => button.style.getPropertyValue('--rpr-progress');
+      if (
+        !bar() ||
+        !button.querySelector('.rpr-time').textContent.endsWith('min left')
+      )
         throw Error('Missing local progress');
       await plugin.configure({ remember: false });
       if (
         button.querySelector('.rpr-time').textContent.endsWith('min left') ||
-        plugin.recent
+        plugin.recent ||
+        bar()
       )
         throw Error('Progress not hidden');
       await plugin.configure({ remember: true });
       if (
         active !== reader ||
         !button.querySelector('.rpr-time').textContent.endsWith('min left') ||
-        plugin.recent?.file !== next
+        plugin.recent?.file !== next ||
+        !bar()
       )
         throw Error('Progress not restored');
     });
@@ -278,7 +291,7 @@ try {
         reader.interact();
         reader.page.scrollTop = 740;
         reader.session.pending = { percent: 35, position: '', at: Date.now() };
-        await pane.archiveControl.onclick();
+        await pane.finishRow.querySelector('[aria-label="Archive"]').onclick();
       },
       true,
     );
@@ -300,10 +313,76 @@ try {
         await commands.article.callback();
       }
     });
+    // Dispatch a repeatable burst without waiting for frame coalescing.
+    // Count work, not machine-dependent wall-clock thresholds.
+    await plugin.open('note', next);
+    const scroller = reader.page;
+    const steps = 120;
+    const runScroll = async (name) => {
+      let anchors = 0,
+        samples = 0;
+      const fixed = Number.prototype.toFixed;
+      const get = reader.preview.getScroll;
+      reader.preview.getScroll = function () {
+        samples++;
+        return get.call(this);
+      };
+      Number.prototype.toFixed = function (n) {
+        if (n === 5) anchors++;
+        return fixed.call(this, n);
+      };
+      try {
+        await run(
+          name,
+          async () => {
+            reader.interact();
+            for (let i = 1; i <= steps; i++) {
+              scroller.scrollTop = Math.round(
+                ((scroller.scrollHeight - scroller.clientHeight) * i) / steps,
+              );
+              scroller.dispatchEvent(new Event('scroll'));
+            }
+            await reader.flush();
+            await plugin.reload(false);
+          },
+          true,
+        );
+      } finally {
+        Number.prototype.toFixed = fixed;
+        reader.preview.getScroll = get;
+      }
+      Object.assign(metrics[name], { anchors, samples });
+    };
+    await runScroll('scroll');
+    if (reader.session.row.progress?.percent !== 100)
+      throw Error('Scroll failed to finish article');
+    await runScroll('reread');
     return metrics;
   });
   console.table(metrics);
   if (!process.env.BUNDLE) {
+    for (const name of ['open', 'rapid', 'archive', 'panelArchive']) {
+      assert.equal(metrics[name].requests, 1, name);
+    }
+    assert.equal(metrics.switch.requests, 3);
+    for (const name of [
+      'progress',
+      'localSave',
+      'overlap',
+      'scroll',
+      'reread',
+    ]) {
+      assert.equal(metrics[name].requests, 0, name);
+      assert.equal(metrics[name].reads, 0, name);
+      assert.equal(metrics[name].walks, 0, name);
+    }
+    assert.equal(metrics.scroll.writes, 1);
+    assert.equal(metrics.scroll.anchors, 1);
+    assert.equal(metrics.scroll.visits, 1);
+    assert.equal(metrics.reread.writes, 0);
+    assert.equal(metrics.reread.anchors, 0);
+    assert.equal(metrics.reread.visits, 0);
+    assert.equal(metrics.reread.samples, 0);
     assert.equal(metrics.mount.rows, 252);
     assert.equal(metrics.mount.reads, 252);
     assert.equal(metrics.mount.walks, 1);

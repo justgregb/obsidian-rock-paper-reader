@@ -1,3 +1,4 @@
+import { bodyIndex } from './notes.js';
 // Reading view virtualizes long documents. Index marks in the Markdown body,
 // keeping body-relative lines so frontmatter edits cannot break navigation.
 const plain = (value) =>
@@ -13,18 +14,21 @@ const plain = (value) =>
 
 // Shared by the Article panel and inline actions. Offsets refer to the
 // unmodified Markdown body, including CRLFs and link destinations.
-const indexes = new WeakMap();
 export function notePassages(note) {
-  if (!indexes.has(note)) indexes.set(note, passages(note.body, true));
-  return indexes.get(note);
+  const index = bodyIndex(note);
+  return (index.marks ??= note.body.includes('==')
+    ? scan(index.lines, true)
+    : []);
 }
 export function passages(body, offsets = false) {
+  return body.includes('==') ? scan(body.split('\n'), offsets) : [];
+}
+function scan(lines, offsets) {
   const result = [];
-  if (!body.includes('==')) return result;
   let fence = null,
     comment = null;
   let base = 0;
-  for (const [line, source] of body.split('\n').entries()) {
+  for (const [line, source] of lines.entries()) {
     const raw = source.endsWith('\r') ? source.slice(0, -1) : source;
     const start = base;
     base += source.length + 1;
@@ -117,16 +121,21 @@ export function quotation(row, text, vault) {
     quotes.join('\n\n') + '\n\n' + [row.author, cite].filter(Boolean).join(', ')
   );
 }
-export function displayDate(value) {
+const dateFormats = new Map();
+export function displayDate(value, long = false) {
   if (!value) return '';
   const day = value.slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return value;
   const date = new Date(day + 'T12:00:00');
-  return isNaN(date)
-    ? value
-    : date.toLocaleDateString(undefined, {
+  if (isNaN(date)) return value;
+  if (!dateFormats.has(long))
+    dateFormats.set(
+      long,
+      new Intl.DateTimeFormat(long ? 'en-GB' : undefined, {
         day: 'numeric',
-        month: 'short',
+        month: long ? 'long' : 'short',
         year: 'numeric',
-      });
+      }),
+    );
+  return dateFormats.get(long).format(date);
 }

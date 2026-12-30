@@ -59,6 +59,9 @@ try {
       line,
     );
     assert.equal(await to.evaluate(() => notes.get(file)), raw);
+    const label = await from.locator('.rpr-read-time').textContent();
+    assert.match(label, /min left$/);
+    assert.equal(await to.locator('.rpr-read-time').textContent(), label);
   }
   await send(desktop, phone, 22);
   await send(phone, desktop, 48);
@@ -75,7 +78,15 @@ try {
       value: { writeText: async (t) => (window.copied = t) },
     });
   });
-  await phone.waitForFunction(() => reader.page.scrollTop === 0);
+  await phone.waitForFunction(
+    () => reader.page.scrollTop === 0 && reader.session.top === 0,
+  );
+  await phone.evaluate(() => reader.flush());
+  assert.equal(await phone.evaluate(() => changes.length), 1);
+  assert.match(
+    await phone.evaluate(() => reader.session.row.progress.position),
+    /^48:/,
+  );
   await phone.evaluate(() => {
     const p = reader.body.querySelectorAll('p')[1];
     const range = document.createRange();
@@ -129,6 +140,8 @@ try {
   await desktop.waitForFunction(
     () =>
       reader.session.row.author === 'New Author' &&
+      document.querySelector('.rpr-subheader .rpr-byline')?.textContent ===
+        'New Author' &&
       document.querySelector('.rpr-quote')?.textContent === 'Walking',
   );
   await desktop.evaluate(() =>
@@ -136,6 +149,10 @@ try {
   );
   await desktop.waitForFunction(
     () => !reader.archiveButton && plugin.rows.length === 1,
+  );
+  assert.equal(
+    await desktop.locator('.rpr-read-time').textContent(),
+    '6 min read',
   );
   assert.equal(
     await desktop.evaluate(() => commands.next.checkCallback(true)),
@@ -150,7 +167,7 @@ try {
   await desktop.evaluate(async () => {
     right.collapse();
     reader.interact();
-    reader.page.scrollTop = 1800;
+    reader.preview.applyScroll(reader.session.map.header + 62.25);
   });
   await desktop.waitForFunction(() => reader.session.pending);
   await desktop.evaluate(async () => {

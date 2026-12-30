@@ -6,6 +6,7 @@ import {
   patchNote,
   progressPatch,
   sameReadingState,
+  reuseBody,
   progressBase,
   summary,
   archivePatch,
@@ -13,17 +14,28 @@ import {
   canArchive,
   marked,
   readProgress,
+  remainingTime,
   belongs,
 } from './notes.js';
-import { capture, restore, lineMap } from './position.js';
+import {
+  capture,
+  sample,
+  encodePosition,
+  restore,
+  lineMap,
+  furthest,
+} from './position.js';
 import { planHighlight, selectedPassage } from './highlights.js';
-import { el, button, report, copyButton } from './ui.js';
-
-function samePosition(previous, pos) {
-  return (
-    previous?.percent === pos.percent && previous.position === pos.position
-  );
-}
+import {
+  el,
+  button,
+  report,
+  copyButton,
+  sourceLink,
+  finishButtons,
+} from './ui.js';
+import { displayDate } from './article.js';
+import { DeleteClipping } from './delete.js';
 
 // A temporary set of commands and listeners on a native Markdown preview.
 // Obsidian owns its file, content, layout, history and edit/read switching.
@@ -174,14 +186,16 @@ export class ReadingSession extends Component {
         if (!this.tip.hidden) this.tip.hidden = true;
         if (
           !this.valid() ||
-          !this.page.clientHeight ||
           this.doc.hidden ||
           this.app.workspace.activeLeaf !== this.leaf
         )
           return;
-        const delta = Math.abs(this.page.scrollTop - s.top);
+        const height = this.page.clientHeight;
+        if (!height) return;
+        const top = this.page.scrollTop;
+        const delta = Math.abs(top - s.top);
         if (delta < 3) return;
-        s.top = this.page.scrollTop;
+        s.top = top;
         // Scrollbar, accessibility and momentum scrolling may deliver no
         // wheel event. Ignore initial layout and programmatic restoration.
         if (
@@ -194,11 +208,18 @@ export class ReadingSession extends Component {
           return;
         }
         this.engaged = true;
-        if (!this.p.cfg.remember || !inQueue(s.row, this.p.cfg)) return;
+        if (
+          !this.p.cfg.remember ||
+          !inQueue(s.row, this.p.cfg) ||
+          this.progress?.percent === 100
+        )
+          return;
         s.intent = true;
         // Snapshot while the leaf is still mounted. A close/file switch can
         // replace the preview before the debounced write is due.
-        s.pending = capture(this.page, this.preview, s.map);
+        const point = sample(this.page, this.preview, s.map, top, height);
+        // Even a scroll to zero should cancel any in-flight viewport restore.
+        s.pending = furthest(s.pending, point, s.map) ?? point;
         clearTimeout(this.quiet);
         this.quiet = setTimeout(
           () => this.flush(),
@@ -225,10 +246,29 @@ export class ReadingSession extends Component {
     });
     observer.observe(this.page);
     this.register(() => observer.disconnect());
-    this.previewObserver = new this.win.MutationObserver(() => {
-      this.attachFooter();
+    this.previewObserver = new this.win.MutationObserver((records) => {
+      // Updating minutes left or attaching our own controls cannot change
+      // the correspondence between native marks and saved passages.
+      if (
+        records.every(
+          ({ target, addedNodes, removedNodes }) =>
+            this.subheader.contains(target) ||
+            this.footer?.contains(target) ||
+            (!removedNodes.length &&
+              addedNodes.length === 1 &&
+              (addedNodes[0] === this.subheader ||
+                addedNodes[0] === this.footer)),
+        )
+      )
+        return;
+      this.attachExtras();
       this.passages?.invalidate();
     });
+    this.subheader = this.doc.createElement('div');
+    this.subheader.className = 'rpr rpr-subheader';
+    this.updateSubheader();
+    this.watchPreview();
+    this.attachExtras();
     this.updateArchive();
     this.p.previews.set(this.view, { file: s.row.file, page: this.page });
     if (top !== null && this.page.scrollTop !== top) this.page.scrollTop = top;
@@ -236,59 +276,94 @@ export class ReadingSession extends Component {
       this.restoreSoon(previous.returnPoint);
     else this.resume(!returning);
   }
-  // Native previews virtualize sections. Share one observer for the footer
-  // and passage index, and stop observing when neither feature is present.
+  get progress() {
+    const { row } = this.session;
+    return this.p.cfg.sync
+      ? row.progress
+      : this.p.local.positions?.[row.file.path];
+  }
+  get savedPosition() {
+    const { cfg } = this.p;
+    if (cfg.remember && inQueue(this.session.row, cfg)) return this.progress;
+  }
+  updateSubheader() {
+    const { row } = this.session;
+    const previous = this.headerRow;
+    if (
+      !previous ||
+      previous.author !== row.author ||
+      previous.published !== row.published ||
+      previous.url !== row.url
+    ) {
+      const header = this.subheader;
+      header.replaceChildren();
+      // Wrap between pairs first, so the estimate stays with its source.
+      if (row.author || row.published) {
+        const credit = el(header, 'div', 'rpr-info-pair');
+        if (row.author) el(credit, 'span', 'rpr-byline', row.author);
+        if (row.published)
+          el(credit, 'span', 'rpr-published', displayDate(row.published, true));
+      }
+      const source = el(header, 'div', 'rpr-info-pair');
+      if (row.site) sourceLink(source, row);
+      this.readTime = el(source, 'span', 'rpr-read-time');
+      this.headerRow = row;
+    }
+    const label =
+      remainingTime(row.minutes, this.savedPosition?.percent) ||
+      row.minutes + ' min read';
+    if (this.readTime.textContent !== label) this.readTime.textContent = label;
+  }
+  // Reading view may replace either end of the preview as it scrolls.
+  // Share one observer with the passage index.
   watchPreview(passages) {
     this.passages = passages;
     this.previewObserver.disconnect();
-    if (!this.disposed && (this.archiveButton || passages))
+    if (!this.disposed)
       this.previewObserver.observe(this.page, {
         childList: true,
         subtree: true,
         characterData: !!passages,
       });
   }
-  attachFooter() {
-    if (!this.archiveButton || !this.valid() || this.page.contains(this.footer))
-      return;
-    const end = this.page.querySelector(
-      '.markdown-preview-sizer > .mod-footer',
-    );
-    if (end) end.prepend(this.footer);
+  attachExtras() {
+    if (!this.valid()) return;
+    if (!this.page.contains(this.subheader)) {
+      this.page
+        .querySelector(':scope > .markdown-preview-sizer > .mod-header')
+        ?.append(this.subheader);
+    }
+    if (this.archiveButton && !this.page.contains(this.footer)) {
+      this.page
+        .querySelector(':scope > .markdown-preview-sizer > .mod-footer')
+        ?.prepend(this.footer);
+    }
   }
   updateArchive() {
     if (!canArchive(this.session.row, this.p.cfg)) {
       if (!this.archiveButton) return;
       this.footer?.remove();
       this.archiveButton = null;
-      this.watchPreview(this.passages);
       return;
     }
     if (this.archiveButton) return;
     const footer = (this.footer = this.doc.createElement('div'));
     footer.className = 'rpr rpr-footer';
-    this.archiveButton = button(
+    this.archiveButton = finishButtons(
       footer,
-      'archive',
-      'Archive',
       () => this.archive(),
-      'Archive',
+      () => this.deleteClipping(),
     );
-    this.watchPreview(this.passages);
-    this.attachFooter();
+    this.attachExtras();
   }
   resume(apply = true) {
-    const s = this.session,
-      c = this.p.cfg;
+    const s = this.session;
     s.top = this.page.scrollTop;
     s.readyAt = Date.now() + 1000;
     s.width = this.page.clientWidth;
     s.height = this.page.clientHeight;
-    const pos = c.sync
-      ? s.row.progress
-      : this.p.local.positions?.[s.row.file.path];
-    if (!apply || !c.remember || !inQueue(s.row, c) || !pos) return;
-    this.restoreSoon(pos);
+    const pos = this.savedPosition;
+    if (apply && pos) this.restoreSoon(pos);
   }
   restoreSoon(pos) {
     const s = this.session;
@@ -327,6 +402,8 @@ export class ReadingSession extends Component {
     clearTimeout(this.offerTimer);
     this.stopRestore();
     this.previewObserver.disconnect();
+    this.confirmation?.close();
+    this.subheader?.remove();
     this.footer?.remove();
     this.view.contentEl.classList.remove('rpr-reader-host');
     this.contentEl.remove();
@@ -359,10 +436,14 @@ export class ReadingSession extends Component {
     if (bodyChanged) {
       this.tip.hidden = true;
       s.map = lineMap(note);
-    } else s.map.header = note.header;
+    } else {
+      reuseBody(s.note, note);
+      s.map.header = note.header;
+    }
     s.note = note;
     s.row = row;
     this.passages?.invalidate();
+    this.updateSubheader();
     this.updateArchive();
     s.top = this.page.scrollTop;
     s.readyAt = Date.now() + 600;
@@ -382,11 +463,11 @@ export class ReadingSession extends Component {
     const work = this.serial.then(async () => {
       // Blur, visibility and checkpoint events can race an earlier commit.
       // Compare against the last successful write once it has actually finished.
-      if (
-        progress &&
-        (!inQueue(s.row, this.p.cfg) || samePosition(s.row.progress, progress))
-      )
-        return false;
+      if (progress) {
+        progress = furthest(s.row.progress, progress, s.map);
+        if (!inQueue(s.row, this.p.cfg) || progress === s.row.progress)
+          return false;
+      }
       if (!belongs(s.row.file, this.p.cfg))
         throw Error('This clipping moved outside the reading folder.');
       let updated, base;
@@ -399,7 +480,7 @@ export class ReadingSession extends Component {
           if (!this.p.closed) this.p.fileChanged('modify', s.row.file);
           throw error;
         }
-        updated = change(base);
+        updated = change(base, progress);
         return updated.raw;
       });
       guard(raw, updated.raw);
@@ -421,10 +502,11 @@ export class ReadingSession extends Component {
           status: updated.meta[this.p.cfg.property],
           progress: readProgress(updated.meta),
         };
-      this.p.library.saved(s.row.file, updated, s.row);
-      this.stamp = this.p.library.stamp(s.row.file);
+      const record = this.p.library.saved(s.row.file, updated, s.row);
+      this.stamp = record.stamp;
       if (!this.p.closed && this.valid()) {
-        this.p.article()?.acceptSave(s.row, sameBody && !rebased);
+        if (sameBody) this.updateSubheader();
+        this.p.article()?.acceptSave(record, sameBody && !rebased);
       }
       return true;
     });
@@ -440,37 +522,56 @@ export class ReadingSession extends Component {
       pending = s.pending;
     if (pending && c.remember && inQueue(s.row, c)) {
       // Preview virtualization may settle after the last scroll event.
-      // Prefer the settled coordinate, retaining the snapshot for closed tabs.
-      const pos =
+      // Keep the viewport separate so writing YAML never skips ahead on a reread.
+      const height =
         this.valid() &&
-        this.page.clientHeight &&
         this.page.isConnected &&
         this.app.workspace.activeLeaf === this.leaf &&
-        !this.doc.hidden
-          ? { ...capture(this.page, this.preview, s.map), at: pending.at }
-          : pending;
+        !this.doc.hidden &&
+        this.page.clientHeight;
+      const viewport = height
+        ? sample(this.page, this.preview, s.map, this.page.scrollTop, height)
+        : pending;
+      if (viewport !== pending) viewport.at = pending.at;
       s.pending = null;
-      return pos;
+      const saved = this.progress;
+      const peak = furthest(pending, viewport, s.map);
+      const point = encodePosition(peak, s.map);
+      const pos = furthest(saved, point, s.map);
+      return {
+        pos: pos === saved ? undefined : pos,
+        viewport:
+          peak === viewport ||
+          (peak.line !== undefined &&
+            peak.line === viewport.line &&
+            peak.percent === viewport.percent)
+            ? point
+            : encodePosition(viewport, s.map),
+      };
     }
+    return {};
   }
   async flush() {
-    if (this.session.archiving && this.valid()) return this.serial;
-    const pos = this.takePosition(),
+    if (
+      this.session.deleting ||
+      ((this.session.archiving || this.confirmation) && this.valid())
+    )
+      return this.serial;
+    const { pos, viewport } = this.takePosition(),
       s = this.session,
       c = this.p.cfg;
     if (pos) {
       if (!c.sync) {
-        if (samePosition(this.p.local.positions?.[s.row.file.path], pos))
-          return this.serial;
         (this.p.local.positions ??= {})[s.row.file.path] = pos;
         this.p.remember(s.row.file);
+        if (this.valid()) this.updateSubheader();
         this.p.refreshViews(false);
       } else {
         try {
           const previousHeader = s.map.header;
           const saved = await this.write(
             s,
-            (n) => patchNote(n, progressPatch(pos)),
+            (n, point) => patchNote(n, progressPatch(point)),
             pos,
           );
           if (
@@ -481,13 +582,59 @@ export class ReadingSession extends Component {
             !s.busy &&
             !this.range()
           )
-            this.restoreSoon(pos);
+            this.restoreSoon(viewport);
         } catch (e) {
           report(e);
         }
       }
     }
     await this.serial;
+  }
+  async deleteClipping() {
+    const s = this.session;
+    if (!this.valid() || !this.archiveButton || s.busy) return;
+    const { file } = s.row;
+    const path = file.path;
+    const { vault, fileManager } = this.app;
+    s.busy = true;
+    try {
+      await this.serial;
+      if (!this.valid() || this.p.currentFile() !== file) return;
+      const snapshot = s.note.raw;
+      const dialog = (this.confirmation = new DeleteClipping(this.app, path));
+      dialog.open();
+      if (!(await dialog.choice)) return;
+      // A sync, rename, or tab switch may have happened during confirmation.
+      s.deleting = true;
+      await this.serial;
+      const verifyTarget = () => {
+        if (
+          !this.valid() ||
+          this.p.closed ||
+          this.p.currentFile() !== file ||
+          file.path !== path ||
+          vault.getFileByPath(path) !== file ||
+          !canArchive(s.row, this.p.cfg) ||
+          s.note.raw !== snapshot
+        )
+          throw Error('The clipping changed. Nothing was deleted.');
+      };
+      verifyTarget();
+      guard(await vault.read(file), snapshot);
+      verifyTarget();
+      if (!(await fileManager.trashFile(file)))
+        throw Error('Obsidian could not delete the clipping.');
+      this.discardPosition();
+      if (this.p.local.positions?.[path]) {
+        delete this.p.local.positions[path];
+        this.p.remember(file);
+      }
+      if (!this.p.closed) await this.p.reload(false);
+    } finally {
+      this.confirmation = null;
+      s.busy = s.deleting = false;
+      if (s.pending && this.valid()) await this.flush();
+    }
   }
   async archive() {
     const s = this.session;
@@ -503,9 +650,9 @@ export class ReadingSession extends Component {
       const changes = archivePatch(s.row, this.p.cfg);
       const { file, title } = s.row;
       const path = file.path;
-      const pos = this.takePosition();
+      const { pos, viewport } = this.takePosition();
       // Keep an ephemeral return point even if progress saving is off.
-      const place = pos ?? capture(this.page, this.preview, s.map);
+      const place = viewport ?? capture(this.page, this.preview, s.map);
       const local =
         !this.p.cfg.sync && pos ? pos : this.p.local.positions?.[path];
       const before = s.note;

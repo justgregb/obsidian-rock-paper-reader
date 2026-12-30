@@ -2,7 +2,7 @@ import { ItemView, Keymap, Platform, setIcon } from 'obsidian';
 import { queueTime, canArchive } from './notes.js';
 import { followPassages, mountedMarks } from './current.js';
 import { notePassages, displayDate } from './article.js';
-import { el, button, copyButton } from './ui.js';
+import { el, button, copyButton, sourceLink, finishButtons } from './ui.js';
 
 // Keep the original queue ID to preserve existing workspace layouts.
 export const LIST = 'rock-paper-reader-list';
@@ -104,6 +104,10 @@ export class QueueView extends ReaderPane {
       title.textContent = button.title = row.title;
     const credit = row.author || row.site;
     if (author.textContent !== credit) author.textContent = credit;
+    const percent = remember && row.progress?.percent;
+    if (percent > 0 && percent < 100)
+      button.style.setProperty('--rpr-progress', percent + '%');
+    else button.style.removeProperty('--rpr-progress');
     const label = queueTime(row, remember);
     if (!label) {
       if (!time.firstElementChild) {
@@ -221,22 +225,18 @@ export class ArticleView extends ReaderPane {
     )
       this.stopTracking = followPassages(reader, this.entries, this.panel);
   }
-  acceptSave(row, sameBody) {
-    const { file } = row;
+  acceptSave(record, sameBody) {
+    const { file, note, row, stamp } = record;
     if (this.articleFile !== file) return;
-    if (
-      sameBody &&
-      this.articleKey &&
-      this.body === this.p.library.active?.note?.body
-    ) {
-      this.articleStamp = this.p.library.stamp(file);
+    if (sameBody && this.articleKey && this.body === note.body) {
+      this.articleStamp = stamp;
       if (this.status !== row.status) this.updateArchive(row);
     } else {
       this.articleStamp = null;
-      this.updateArticle();
+      this.updateArticle(file, record);
     }
   }
-  updateArticle() {
+  updateArticle(sharedFile, request) {
     if (this.disposed || !this.panel) return;
     const file = this.p.currentFile();
     const panel = this.panel;
@@ -248,7 +248,7 @@ export class ArticleView extends ReaderPane {
       this.body = null;
       this.marks = null;
       this.details = null;
-      this.archiveControl = null;
+      this.finishRow = null;
       this.heading.hidden = false;
       panel.replaceChildren();
       panel.scrollTop = 0;
@@ -270,8 +270,11 @@ export class ArticleView extends ReaderPane {
       !this.disposed &&
       file === this.articleFile &&
       stamp === this.articleStamp;
-    this.p.library
-      .read(file, this.p.cfg)
+    const load =
+      sharedFile === file && request
+        ? request
+        : this.p.library.read(file, this.p.cfg);
+    Promise.resolve(load)
       .then(({ note, row }) => {
         if (!current()) return;
         if (!note) throw Error('This note is not a clipping.');
@@ -309,7 +312,7 @@ export class ArticleView extends ReaderPane {
         panel.replaceChildren();
         this.articleKey = null;
         this.details = null;
-        this.archiveControl = null;
+        this.finishRow = null;
         this.body = null;
         this.marks = null;
         el(
@@ -328,13 +331,7 @@ export class ArticleView extends ReaderPane {
     const credit = el(intro, 'div', 'rpr-credit');
     if (row.author) el(credit, 'span', 'rpr-byline', row.author);
     if (row.site) {
-      const link = el(credit, 'a', 'rpr-original');
-      el(link, 'span', 'rpr-domain', row.site);
-      link.href = row.url;
-      link.title = row.url;
-      link.setAttribute('aria-label', 'Open original article on ' + row.site);
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
+      const link = sourceLink(credit, row);
       setIcon(el(link, 'span', 'rpr-icon'), 'external-link');
     }
     this.details = el(frag, 'div', 'rpr-details');
@@ -386,25 +383,25 @@ export class ArticleView extends ReaderPane {
     if (!this.details || !row || this.articleFile !== row.file) return;
     this.status = row.status;
     if (!canArchive(row, this.p.cfg)) {
-      this.archiveControl?.remove();
-      this.archiveControl = null;
-    } else if (!this.archiveControl) {
+      this.finishRow?.remove();
+      this.finishRow = null;
+    } else if (!this.finishRow) {
       const file = row.file;
-      this.archiveControl = button(
-        this.details,
-        'archive',
-        'Archive',
-        async () => {
-          const reader = await this.readerFor(file);
-          if (!reader?.archiveButton || reader.session.busy) return;
-          this.closeDrawer();
-          this.p.focusArticle();
-          await reader.archive();
-        },
-        'Archive',
+      this.finishRow = el(this.details, 'div');
+      const run = async (action) => {
+        const reader = await this.readerFor(file);
+        if (!reader?.archiveButton || reader.session.busy) return;
+        this.closeDrawer();
+        this.p.focusArticle();
+        await action(reader);
+      };
+      finishButtons(
+        this.finishRow,
+        () => run((reader) => reader.archive()),
+        () => run((reader) => reader.deleteClipping()),
       );
-    } else if (this.archiveControl.parentNode !== this.details) {
-      this.details.append(this.archiveControl);
+    } else if (this.finishRow.parentNode !== this.details) {
+      this.details.append(this.finishRow);
     }
   }
   async readerFor(file) {

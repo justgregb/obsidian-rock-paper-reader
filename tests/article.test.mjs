@@ -127,3 +127,24 @@ test('removing a mixed-format passage preserves link destinations, emphasis, CRL
       'one **two** [three](https://a.org/path) and ==other== ==separate==',
   );
 });
+
+test('progress saves reuse lines and passage offsets, edits replace both', async () => {
+  const { notePassages } = await import('../src/article.js');
+  const { lineMap } = await import('../src/position.js');
+  const { parse, patchNote, progressPatch } = await import('../src/notes.js');
+  const note = parse('---\r\ntype: clipping\r\n---\r\nIntro\r\n==quote==\r\n');
+  const before = lineMap(note);
+  const marks = notePassages(note);
+  const saved = patchNote(
+    note,
+    progressPatch({ percent: 42, at: 12345, position: '' }),
+  );
+  assert.equal(lineMap(saved).header, before.header + 3);
+  assert.equal(lineMap(saved).lines, before.lines);
+  assert.equal(notePassages(saved), marks);
+  const { start, end } = marks[0].ranges[0];
+  assert.equal(saved.body.slice(start, end), '==quote==');
+  const edited = { ...saved, body: 'Intro\r\n==other==\r\n' };
+  assert.notEqual(lineMap(edited).lines, before.lines);
+  assert.equal(notePassages(edited)[0].text, 'other');
+});

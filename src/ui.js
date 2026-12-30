@@ -25,6 +25,26 @@ export function button(parent, icon, name, action, label) {
   return b;
 }
 
+export function sourceLink(parent, row) {
+  const link = el(parent, 'a', 'rpr-original');
+  link.href = row.url;
+  link.title = row.url;
+  link.setAttribute('aria-label', 'Open original article on ' + row.site);
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  el(link, 'span', 'rpr-domain', row.site);
+  return link;
+}
+
+export function finishButtons(group, archive, remove) {
+  group.classList.add('rpr-finish');
+  const primary = button(group, 'archive', 'Archive', archive, 'Archive');
+  button(group, 'trash-2', 'Delete', remove, 'Delete').classList.add(
+    'rpr-delete',
+  );
+  return primary;
+}
+
 // Keep success feedback on the control that wrote to the clipboard.
 export function copyButton(parent, app, row, text, beforeCopy) {
   const name = Array.isArray(text)

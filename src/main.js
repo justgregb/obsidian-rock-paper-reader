@@ -168,7 +168,7 @@ export default class RockPaperReader extends Plugin {
     this.removeChild(r);
     await r.serial;
   }
-  async syncView() {
+  async syncView(prepared) {
     const id = ++this.call;
     const ws = this.app.workspace;
     const leaf = ws.activeLeaf;
@@ -187,18 +187,29 @@ export default class RockPaperReader extends Plugin {
     await this.detach();
     if (id !== this.call || this.closed) return;
     const queuePane = this.list();
-    queuePane?.selectCurrent();
-    this.article()?.updateArticle();
     if (
       !(v instanceof MarkdownView) ||
       v.getMode() !== 'preview' ||
       !belongs(v.file, this.cfg) ||
       leaf.getRoot() === ws.rightSplit ||
       leaf.getRoot() === ws.leftSplit
-    )
+    ) {
+      queuePane?.selectCurrent();
+      this.article()?.updateArticle();
       return;
+    }
     const file = v.file;
-    const { note, row } = await this.library.read(file, this.cfg);
+    // Opening the tab can take time. Invalidation clears active even for
+    // same-size edits with identical timestamps, so check both identity and stamp.
+    const request =
+      prepared?.file === file &&
+      this.library.active === prepared &&
+      prepared.stamp === this.library.stamp(file)
+        ? prepared
+        : this.library.read(file, this.cfg);
+    this.article()?.updateArticle(file, request);
+    const { note, row } = await request;
+    if (!note && id === this.call && !this.closed) queuePane?.selectCurrent();
     if (
       !note ||
       id !== this.call ||
@@ -227,7 +238,10 @@ export default class RockPaperReader extends Plugin {
     const activeChange =
       file &&
       !this.opening &&
-      (library.changed.has(file) || library.stamp(file) !== reader.stamp);
+      // Local saves publish the reader's own row. Only a different
+      // revision needs to be loaded back into the open preview.
+      (library.rows.get(file)?.row !== reader.session.row ||
+        library.stamp(file) !== reader.stamp);
     const missing =
       activeChange &&
       (!belongs(file, this.cfg) ||
@@ -237,7 +251,7 @@ export default class RockPaperReader extends Plugin {
       activeChange && !missing && reader.valid()
         ? library.read(file, this.cfg)
         : null;
-    if (!missing) this.article()?.updateArticle();
+    if (!missing) this.article()?.updateArticle(file, active);
     const [record] = await Promise.all([
       active,
       library.refresh(this.cfg, full),
@@ -367,6 +381,7 @@ export default class RockPaperReader extends Plugin {
       this.reader?.updateArchive();
       this.article()?.updateArchive();
       if (!membership && !progress) return;
+      this.reader?.updateSubheader();
       this.reader?.stopRestore();
     }
     if (membership) {
@@ -396,6 +411,7 @@ export default class RockPaperReader extends Plugin {
       this.opening = true;
       this.call++;
       clearTimeout(this.observeTimer);
+      let record;
       try {
         if (mode === 'continue') {
           await this.reader?.flush();
@@ -406,7 +422,7 @@ export default class RockPaperReader extends Plugin {
           if (!recent) return await this.showPane(LIST);
           file = recent.file;
         }
-        const record =
+        record =
           belongs(file, this.cfg) && (await this.library.read(file, this.cfg));
         if (this.closed) return;
         if (!record?.note)
@@ -482,7 +498,7 @@ export default class RockPaperReader extends Plugin {
         return true;
       } finally {
         this.opening = false;
-        await this.syncView();
+        await this.syncView(record);
       }
     } catch (e) {
       report(e);
